@@ -59,8 +59,9 @@ may say a mod builds an API struct when it does not, never the other way round f
 If a mod is refused over an API struct it never builds, look for a type or enum variant of its own with the same
 name. With `enum Target` in `src/rules.rs`, `rules::Target::Block { … }` in `src/lib.rs` counts as building the
 API's `Block`. Rename the mod's own one (`Target::OneBlock`) and build the package again.
-`cargo horizon-mod check --uses` lists such a struct as `built field by field`, so a clash shows before players
-meet it.
+To find a clash before players meet it, look through the list `cargo horizon-mod check --uses` prints: an API
+struct listed at a line that really names the mod's own type is one. `built field by field` after it means a
+literal counts as building it too, so one new field in the API's struct is enough to refuse the mod.
 
 What the parser cannot see counts as doubt, which refuses rather than guesses:
 - inside a macro body, an API struct name followed by `{` or `(` is a build, in full unless it ends in `..`,
