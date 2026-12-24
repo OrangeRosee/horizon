@@ -320,6 +320,12 @@ impl Launcher {
 
     /// "· 120 hours across all instances", beside the play time of the one Play starts.
     pub(super) fn total_played_text(&self) -> Option<String> {
+        if matches!(
+            self.selected_game_state(),
+            SelectedGameState::SelectedRunning { .. }
+        ) {
+            return None;
+        }
         let instance = self.selected_instance()?;
         instance.last_played?;
         let time = total_for(instance.played, self.instances.total_played)?;
@@ -357,10 +363,7 @@ impl Launcher {
             },
             (None, None) => String::new(),
         };
-        let total = match running_since {
-            Some(_) => None,
-            None => self.total_played_text(),
-        };
+        let total = self.total_played_text();
         let link = |id: &'static str, label: String| {
             div()
                 .id(id)
