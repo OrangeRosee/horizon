@@ -936,7 +936,7 @@ fn a_hooks_name_counts_wherever_it_may_be_the_hook() {
         "impl Hooks for M { fn use_animation(&self) {} }",
         "impl Hooks for M { fn use_animation(&self) { self.stack.use_animation(); } }",
         // The end of a range, not a member.
-        "fn f(use_animation: u8) { for _ in 0..use_animation {} }",
+        "fn f() { for _ in 0..use_animation {} }",
         // A macro may write anything with the tokens it gets.
         "fn f(stack: &ItemStack) { println!(\"{}\", stack.use_animation()); }",
         "macro_rules! m { ($s:ident) => { $s.use_animation() }; }",
