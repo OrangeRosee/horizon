@@ -323,7 +323,7 @@ the game once instead, and draw it by its handle with the poses of this frame:
 static BODY_TREE: OnceLock<ModelPart> = OnceLock::new();
 static BODY: OnceLock<KeptModel> = OnceLock::new();
 
-fn client_tick_post(&self, host: &mut dyn ClientHost) {
+fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
     if BODY_TREE.get().is_none() {
         let tree = build_body(); // a MeshDefinition baked, or host.bake_layer(..)
         let id = Identifier::parse("mymod:guard_body").unwrap();

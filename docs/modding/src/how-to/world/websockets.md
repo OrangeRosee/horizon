@@ -24,7 +24,7 @@ static CONNECTED: AtomicBool = AtomicBool::new(false);
 
 #[mod_api::horizon_mod]
 impl Hooks for MyMod {
-    fn client_tick_pre(&self, host: &mut dyn ClientHost, _: &mut ClientTickPreEvent<'_>) {
+    fn client_tick_pre(&self, host: &mut dyn ClientHost, _: &mut ClientTickPreEvent) {
         if CONNECTED.load(Ordering::Acquire) {
             return; // pending or open: do not start another connection
         }
