@@ -346,8 +346,16 @@ if let (Some(model), Some(tree)) = (BODY.get(), BODY_TREE.get()) {
     draw.kept_model(*model, &parts, "entity/villager/villager", 0xFFFFFF);
     draw.kept_model(*model, &parts, "mymod:entity/guard/clothing", 0xFFFFFF);
 } else if let Some(tree) = BODY_TREE.get() {
-    // keep_model refused the tree (or it has not been kept yet): draw the source tree.
-    draw.model_part(tree, "entity/villager/villager", 0xFFFFFF);
+    // Apply the same frame to a copy so the next draw starts from the original pose.
+    let mut posed = tree.clone();
+    let head = posed.get_child_mut("head").unwrap();
+    head.load_pose(head_pose);
+    head.visible = true;
+    let quiver = posed.get_child_mut("body").unwrap().get_child_mut("quiver").unwrap();
+    quiver.load_pose(PartPose::ZERO);
+    quiver.visible = has_bow;
+    draw.model_part(&posed, "entity/villager/villager", 0xFFFFFF);
+    draw.model_part(&posed, "mymod:entity/guard/clothing", 0xFFFFFF);
 }
 ```
 
