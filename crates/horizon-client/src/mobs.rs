@@ -3446,6 +3446,7 @@ impl Mob {
             pushable: m.pushable(),
             sleeping: m.is_sleeping(),
             cold_strider: strider::suffocating(m),
+            blind: ravager::blind(m),
             category: m.category(),
             potential_job: villager_brain::potential_job_site(m)
                 .filter(|&p| villager_brain::ticket_current(m, p)),

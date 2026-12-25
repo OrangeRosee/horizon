@@ -166,10 +166,13 @@ impl GoalCx<'_, '_> {
         };
         let from = read_eye(from_entity)?;
         let to = read_eye(target)?;
-        if self
-            .live_living_mob(living)
-            .is_some_and(horizon_client::mobs::ravager::blind)
-        {
+        let blind = match self.resolve(from_entity) {
+            Some(Resolved::Seen(seen)) => seen.blind,
+            _ => self
+                .live_living_mob(living)
+                .is_some_and(horizon_client::mobs::ravager::blind),
+        };
+        if blind {
             return Some(false);
         }
         Some(self.w.line_of_sight_for(

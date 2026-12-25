@@ -137,6 +137,25 @@ fn scoped_host_reads_follow_the_types_that_answer_for_themselves() {
         let mut ghast = mob("minecraft:happy_ghast");
         ghast.extra.age = -24000;
         assert_eq!(reads(ghast), [false, false, true, true]);
+
+        // Without a live view, another ravager answers from its snapshot.
+        for (stunned, sees) in [(0, true), (40, false)] {
+            let mut ravager = mob("minecraft:ravager");
+            (ravager.id, ravager.extra.counter2) = (9003, stunned);
+            let snapshot = [crate::game::creatures::seen(&ravager, None, game.items())];
+            let mut world = game.mob_world_base(&snapshot);
+            world.goal_host = Some(game);
+            let mut actor = mob("minecraft:zombie");
+            let context = GoalCx {
+                m: &mut actor,
+                w: &world,
+                host: game,
+                blows: None,
+            };
+            let other = LivingRef::new(context.lookup_entity(9003).unwrap());
+            let own = context.mob_handle().entity();
+            assert_eq!(other.has_line_of_sight(&context, own), Some(sees));
+        }
     });
 }
 
