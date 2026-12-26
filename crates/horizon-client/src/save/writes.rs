@@ -118,6 +118,21 @@ impl From<bool> for Wait<'_> {
 }
 
 impl Outstanding {
+    /// Full records still waiting on disk. A newer queued snapshot may already
+    /// have replaced the one whose rejection is being reported.
+    pub(super) fn refused_snapshots(&self, queue: &PendingWrites) -> Vec<((i32, i32), Record)> {
+        let pending = queue.lock().unwrap_or_else(|e| e.into_inner());
+        let rejected = self.rejected.lock().unwrap_or_else(|e| e.into_inner());
+        rejected
+            .iter()
+            .filter_map(|(key, failure)| {
+                let (sequence, record) = pending.get(key)?;
+                (key.0 == Folder::Entities && *sequence == failure.sequence)
+                    .then(|| ((key.1, key.2), record.clone()))
+            })
+            .collect()
+    }
+
     /// The entity records whose write failed and that nothing replaced.
     pub(super) fn refused_entities(&self) -> Vec<(i32, i32)> {
         let rejected = self.rejected.lock().unwrap_or_else(|e| e.into_inner());
@@ -289,10 +304,14 @@ impl SaveDir {
             for (key, mut record, on_persisted) in records {
                 // A second stop can have read the pending snapshot, which lacks the
                 // entity still owed to another file. Keep its original until settled.
-                if let Record::Limbo(_, old) = &mut record
+                if folder == Folder::Entities
                     && let Some((_, Record::Limbo(_, prior))) = pending.get(&(folder, key.0, key.1))
                 {
-                    *old = prior.clone();
+                    match &mut record {
+                        Record::Limbo(_, old) => *old = prior.clone(),
+                        Record::Tag(tag) => record = Record::Limbo(tag.clone(), prior.clone()),
+                        _ => {}
+                    }
                 }
                 if let Some(records) = entity_records.as_mut()
                     && !matches!(record, Record::Delete)
@@ -517,7 +536,7 @@ impl SaveDir {
                         &records,
                         &mut failures,
                     );
-                    if kind == Folder::Entities && !failures.records.is_empty() {
+                    if kind == Folder::Entities {
                         together::restore_transfers(
                             &around,
                             backend.as_deref(),
@@ -611,7 +630,9 @@ impl SaveDir {
                     }
                     if !storage_failed {
                         for (&(x, z), error) in &outcome.records {
-                            crate::chunk_io::report_save_failure(&root, x, z, error);
+                            if !outcome.deferred.contains(&(x, z)) {
+                                crate::chunk_io::report_save_failure(&root, x, z, error);
+                            }
                         }
                     }
                     if let Ok(mut pending) = pending.lock() {

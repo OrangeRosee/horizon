@@ -2919,14 +2919,9 @@ impl Game<'_> {
                 &mut chunks,
                 &merge_keys,
                 &held_keys,
-                |key @ (x, z)| {
-                    let stored = self.save.try_load_entities(x, z)?;
-                    if !held_keys.contains(&key) && !stored.is_empty() {
-                        originals.insert(key, stored.clone());
-                    }
-                    Ok(stored)
-                },
+                |(x, z)| self.save.try_load_entities(x, z),
                 |_| false,
+                &mut originals,
             );
             written_ids.retain(|id, root_chunk| {
                 let failed = limbo_read_failures.contains(root_chunk);

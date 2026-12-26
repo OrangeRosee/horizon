@@ -3043,6 +3043,8 @@ fn write_region_records(
 #[derive(Default)]
 struct WriteFailures {
     records: HashMap<(i32, i32), String>,
+    /// Written successfully with a fallback. Only the intended snapshot is still owed.
+    deferred: HashSet<(i32, i32)>,
     batch: Option<String>,
     /// The records of one region file are written all or none: one may only lose what another gets.
     whole_files: bool,

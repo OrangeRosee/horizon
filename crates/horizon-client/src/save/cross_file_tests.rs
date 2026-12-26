@@ -293,3 +293,66 @@ fn an_interrupted_move_between_region_files_loses_the_cart_and_rider_on_a_crash(
     );
     assert!(disk.load_entities(to.0, to.1).is_empty());
 }
+
+fn refused_cart_transfer(root: &Path) -> SaveDir {
+    let save = SaveDir::new(root.to_owned(), LevelShape::OVERWORLD);
+    let source = (0, 0);
+    save.save_entities(vec![(source, vec![cart(ENTRY)])])
+        .unwrap();
+    faults::set(
+        root,
+        Some(Arc::new(|_, kind, region| {
+            kind == "entities" && region == (1, 0)
+        })),
+    );
+    let stayed = Tag::compound([("id", string("minecraft:cow"))]);
+    assert!(
+        save.save_merged_entities(
+            vec![(source, vec![stayed]), ((32, 0), vec![cart(EXIT)])],
+            HashMap::from([(source, vec![cart(ENTRY)])]),
+            true,
+            None,
+            None,
+        )
+        .is_err()
+    );
+    save
+}
+
+#[test]
+fn a_refused_transfer_does_not_block_another_chunk_in_the_source_region() {
+    let dir = tempfile::tempdir().unwrap();
+    let save = refused_cart_transfer(dir.path());
+    let pig = Tag::compound([
+        ("id", string("minecraft:pig")),
+        ("UUID", uuid_tag([0, 0, 0, 9])),
+    ]);
+    let edit = EntityEdit {
+        remove: HashSet::new(),
+        add: vec![pig.clone()],
+    };
+    queue_cross_file_move(&save, HashMap::from([((1, 0), edit)]), true);
+    save.flush().unwrap();
+    faults::set(dir.path(), None);
+    let disk = SaveDir::new(dir.path().into(), LevelShape::OVERWORLD);
+    assert_eq!(disk.load_entities(1, 0), [pig]);
+    assert!(disk.load_entities(0, 0).contains(&cart(ENTRY)));
+    assert!(save.owes_records());
+}
+
+#[test]
+fn a_refused_transfer_survives_a_save_of_the_source_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let save = refused_cart_transfer(dir.path());
+    let other = Tag::compound([("id", string("minecraft:sheep"))]);
+    save.save_entities_later(vec![((0, 0), vec![other.clone()])])
+        .unwrap();
+    save.flush().unwrap();
+    faults::set(dir.path(), None);
+    let read = || SaveDir::new(dir.path().into(), LevelShape::OVERWORLD);
+    assert_eq!(read().load_entities(0, 0), [other.clone(), cart(ENTRY)]);
+    save.write_refused(true).unwrap();
+    save.flush().unwrap();
+    assert_eq!(read().load_entities(0, 0), [other]);
+    assert_eq!(read().load_entities(32, 0), [cart(EXIT)]);
+}

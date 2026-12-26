@@ -352,18 +352,25 @@ impl Running {
                 }
             }
         }
-        let mut failed = write_entity_records(target, self.registered.sequence, &losses);
-        for key in failed.keys() {
+        let failures = write_entity_records(target, self.registered.sequence, &losses);
+        let mut failed = failures.records;
+        let refused = || {
+            failed
+                .keys()
+                .filter(|key| !failures.deferred.contains(*key))
+        };
+        for key in refused() {
             held.extend(&removals[key]);
         }
         self.held = held;
         let more: HashSet<Key> = self.gains.iter().map(|(key, _, _)| *key).collect();
         // Where a loss did not get to the disk nothing is added either: what moves within a file counts as there.
         let file = |(x, z): Key| (x >> 5, z >> 5);
-        let unwritten: HashSet<Key> = failed.keys().map(|&key| file(key)).collect();
+        let unwritten: HashSet<Key> = refused().map(|&key| file(key)).collect();
         let gains = self.gains.len();
-        self.gains
-            .retain(|(key, _, _)| !unwritten.contains(&file(*key)));
+        self.gains.retain(|(key, _, _)| {
+            !unwritten.contains(&file(*key)) && !failures.deferred.contains(key)
+        });
         if self.gains.len() < gains {
             self.wait();
         }
@@ -462,7 +469,7 @@ impl Running {
             if whole.len() < gains.len() {
                 self.wait();
             }
-            let failed = write_entity_records(target, self.registered.sequence, &gains);
+            let failed = write_entity_records(target, self.registered.sequence, &gains).records;
             self.on_disk(target, whole, &failed);
             self.go_on(failed.into_values().next().map_or(Ok(()), Err))
         });
@@ -649,6 +656,25 @@ pub(super) fn restore_transfers<'a>(
         return;
     }
     let mut missing = HashSet::new();
+    // A reloaded source can be saved on its own while the destination is
+    // still waiting in the rejected queue. This batch wins for keys it covers.
+    let refused = target.outstanding.refused_snapshots(target.queue);
+    if failures.records.is_empty() && refused.is_empty() {
+        return;
+    }
+    if !refused.is_empty() {
+        let current: HashSet<_> = records.clone().map(|(key, _)| key).collect();
+        for (key, record) in refused {
+            if !current.contains(&key)
+                && let Some(tag) = record.tag()
+                && let Some(Tag::List(entities)) = tag.tag.get("Entities")
+            {
+                for tree in entities {
+                    tree_uuids(tree, &mut missing);
+                }
+            }
+        }
+    }
     // A repaired column can retain a stored copy of an entity that is also
     // in the failed record. Never restore one that was written successfully.
     let mut saved = HashSet::new();
@@ -707,6 +733,7 @@ pub(super) fn restore_transfers<'a>(
     );
     for (key, _) in restore {
         if !failures.records.contains_key(&key) {
+            failures.deferred.insert(key);
             failures.reject("entities", key, "waiting for a moved entity's destination");
         }
     }
@@ -717,9 +744,9 @@ fn write_entity_records(
     target: &Target<'_>,
     sequence: u64,
     records: &[(Key, Record)],
-) -> HashMap<Key, String> {
+) -> WriteFailures {
     if records.is_empty() {
-        return HashMap::new();
+        return WriteFailures::default();
     }
     let mut failures = WriteFailures {
         whole_files: true,
@@ -762,7 +789,11 @@ fn write_entity_records(
             &mut failures,
         );
     }
-    if let Some(error) = failures.batch.take() {
+    // A restored source has a known result for every record. Treating the
+    // whole batch as failed would also block unrelated gains in its region.
+    if failures.deferred.is_empty()
+        && let Some(error) = failures.batch.take()
+    {
         failures.fail(records.iter().map(|(key, _)| *key), error);
     }
     // A newer whole record marks itself present at registration. Keep its
@@ -784,7 +815,7 @@ fn write_entity_records(
             present.insert(*key);
         }
     }
-    failures.records
+    failures
 }
 
 impl SaveDir {
