@@ -2907,6 +2907,7 @@ impl Game<'_> {
         };
         self.end_save_index(indexed);
         let mut limbo_read_failures: Vec<(i32, i32)> = Vec::new();
+        let mut originals = HashMap::new();
         if !merge_keys.is_empty() {
             // A held column unreadable at admission also has no loaded trees.
             // Merge its stored NBT at stop without spawning or assigning live ids.
@@ -2918,7 +2919,13 @@ impl Game<'_> {
                 &mut chunks,
                 &merge_keys,
                 &held_keys,
-                |(x, z)| self.save.try_load_entities(x, z),
+                |key @ (x, z)| {
+                    let stored = self.save.try_load_entities(x, z)?;
+                    if !held_keys.contains(&key) && !stored.is_empty() {
+                        originals.insert(key, stored.clone());
+                    }
+                    Ok(stored)
+                },
                 |_| false,
             );
             written_ids.retain(|id, root_chunk| {
@@ -2977,7 +2984,11 @@ impl Game<'_> {
         self.prune_entity_memory();
         Self::leave_out_unread(&mut census, &mut keys, &chunks);
         let fence = self.regions.abandoned.as_deref();
-        if !wait && census.is_some() {
+        if !originals.is_empty() {
+            let columns = (!wait && census.is_some()).then_some(&keys);
+            self.save
+                .save_merged_entities(chunks, originals, wait, columns, fence)?;
+        } else if !wait && census.is_some() {
             self.save.save_entities_for_census(chunks, &keys, fence)?;
         } else {
             self.save.save_entities_fenced(chunks, wait, fence)?;

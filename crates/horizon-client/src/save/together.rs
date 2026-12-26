@@ -272,6 +272,7 @@ pub(super) struct Running {
     gains: Vec<(Key, Vec<Tag>, Vec<Tag>)>,
     /// Whole records whose own write failed, by their place in the queue: the edits were made to those.
     older: HashMap<Key, u64>,
+    originals: HashMap<Key, Arc<Vec<Tag>>>,
     failed: Option<String>,
     held: HashSet<Uuid>,
 }
@@ -283,6 +284,7 @@ impl Running {
             job,
             gains: Vec::new(),
             older: HashMap::new(),
+            originals: HashMap::new(),
             failed: None,
             held: HashSet::new(),
         }
@@ -342,7 +344,11 @@ impl Running {
                     self.registered.written.insert(key);
                 }
                 if due {
-                    losses.push((key, record_of(key, less)));
+                    let record = match (record_of(key, less), self.originals.remove(&key)) {
+                        (Record::Tag(tag), Some(old)) => Record::Limbo(tag, old),
+                        (record, _) => record,
+                    };
+                    losses.push((key, record));
                 }
             }
         }
@@ -424,7 +430,12 @@ impl Running {
         let older = (target.queue.lock().unwrap_or_else(|e| e.into_inner()))
             .get(&record)
             .filter(|(sequence, _)| *sequence < self.registered.sequence)
-            .map(|(sequence, record)| (*sequence, record.tag()));
+            .map(|(sequence, record)| {
+                if let Record::Limbo(_, old) = record {
+                    self.originals.insert(key, old.clone());
+                }
+                (*sequence, record.tag())
+            });
         if let Some((sequence, record)) = older {
             // It is still there although its turn is over: its write failed.
             self.older.insert(key, sequence);
@@ -476,18 +487,32 @@ fn tree_uuids(tag: &Tag, out: &mut HashSet<Uuid>) {
 /// `tag` without the entities in `gone`, which go to `out`. What rode one of them goes to `freed`: it is still in the
 /// chunk.
 fn without(
-    mut tag: Tag,
+    tag: Tag,
     gone: &HashSet<Uuid>,
     freed: &mut Vec<Tag>,
     out: &mut Vec<Tag>,
 ) -> Option<Tag> {
-    let leaves = crate::entity_nbt::uuid(&tag).is_some_and(|uuid| gone.contains(&uuid));
+    filter_tree(
+        tag,
+        &mut |uuid| uuid.is_none_or(|id| !gone.contains(&id)),
+        freed,
+        out,
+    )
+}
+
+fn filter_tree(
+    mut tag: Tag,
+    keep: &mut impl FnMut(Option<Uuid>) -> bool,
+    freed: &mut Vec<Tag>,
+    out: &mut Vec<Tag>,
+) -> Option<Tag> {
+    let leaves = !keep(crate::entity_nbt::uuid(&tag));
     for &key in crate::entity_nbt::rider_keys(&tag) {
         if let Tag::Compound(fields) = &mut tag
             && let Some(Tag::List(list)) = fields.remove(&key.into())
         {
             let riders: Vec<Tag> = (list.into_iter())
-                .filter_map(|rider| without(rider, gone, freed, out))
+                .filter_map(|rider| filter_tree(rider, keep, freed, out))
                 .collect();
             if leaves {
                 freed.extend(riders);
@@ -608,6 +633,85 @@ fn stored_entities(target: &Target<'_>, (x, z): (i32, i32)) -> Result<Vec<Tag>> 
     })
 }
 
+/// A failed destination has no copy of a moved entity. Put only those entities back
+/// alongside the source's new arrivals. Keep both intended records pending so a retry
+/// removes the fallback as well. A successful transfer needs no cleanup write.
+pub(super) fn restore_transfers<'a>(
+    target: &Target<'_>,
+    backend: Option<&dyn Backend>,
+    records: impl Iterator<Item = (Key, &'a Record)> + Clone,
+    failures: &mut WriteFailures,
+) {
+    if !records
+        .clone()
+        .any(|(_, record)| matches!(record, Record::Limbo(..)))
+    {
+        return;
+    }
+    let mut missing = HashSet::new();
+    // A repaired column can retain a stored copy of an entity that is also
+    // in the failed record. Never restore one that was written successfully.
+    let mut saved = HashSet::new();
+    for (key, record) in records.clone() {
+        if let Some(tag) = record.tag()
+            && let Some(Tag::List(entities)) = tag.tag.get("Entities")
+        {
+            let ids = if failures.records.contains_key(&key) {
+                &mut missing
+            } else {
+                &mut saved
+            };
+            for tree in entities {
+                tree_uuids(tree, ids);
+            }
+        }
+    }
+    missing.retain(|uuid| !saved.contains(uuid));
+    let mut restore = Vec::new();
+    for (key, record) in records {
+        let Record::Limbo(full, old) = record else {
+            continue;
+        };
+        if failures.records.contains_key(&key) {
+            continue;
+        }
+        let mut moved = Vec::new();
+        for tree in old.iter() {
+            if missing.is_empty() {
+                break;
+            }
+            let root = filter_tree(
+                tree.clone(),
+                &mut |uuid| uuid.is_some_and(|id| missing.remove(&id)),
+                &mut moved,
+                &mut Vec::new(),
+            );
+            moved.extend(root);
+        }
+        if !moved.is_empty() {
+            let Some(mut entities) = record_entities(&full.tag) else {
+                continue;
+            };
+            entities.extend(moved);
+            restore.push((key, record_of(key, entities)));
+        }
+    }
+    let batch: Vec<_> = restore.iter().map(|(key, record)| (*key, record)).collect();
+    write_region_batch(
+        target.root,
+        target.cache,
+        "entities",
+        backend,
+        &batch,
+        failures,
+    );
+    for (key, _) in restore {
+        if !failures.records.contains_key(&key) {
+            failures.reject("entities", key, "waiting for a moved entity's destination");
+        }
+    }
+}
+
 /// Gives back the chunks whose record is not on the disk, with why.
 fn write_entity_records(
     target: &Target<'_>,
@@ -650,6 +754,14 @@ fn write_entity_records(
         &batch,
         &mut failures,
     );
+    if !failures.records.is_empty() {
+        restore_transfers(
+            target,
+            None,
+            records.iter().map(|(key, record)| (*key, record)),
+            &mut failures,
+        );
+    }
     if let Some(error) = failures.batch.take() {
         failures.fail(records.iter().map(|(key, _)| *key), error);
     }

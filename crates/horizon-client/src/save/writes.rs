@@ -286,7 +286,14 @@ impl SaveDir {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
             });
-            for (key, record, on_persisted) in records {
+            for (key, mut record, on_persisted) in records {
+                // A second stop can have read the pending snapshot, which lacks the
+                // entity still owed to another file. Keep its original until settled.
+                if let Record::Limbo(_, old) = &mut record
+                    && let Some((_, Record::Limbo(_, prior))) = pending.get(&(folder, key.0, key.1))
+                {
+                    *old = prior.clone();
+                }
                 if let Some(records) = entity_records.as_mut()
                     && !matches!(record, Record::Delete)
                 {
@@ -318,7 +325,7 @@ impl SaveDir {
                         Record::Chunk(..) | Record::Tag(_) => {
                             columns.entry(region).or_default()[word] |= mask;
                         }
-                        Record::Poi(..) => unreachable!(),
+                        Record::Poi(..) | Record::Limbo(..) => unreachable!(),
                     }
                 }
                 let seq = self.sequence.fetch_add(1, Ordering::Relaxed);
@@ -510,6 +517,16 @@ impl SaveDir {
                         &records,
                         &mut failures,
                     );
+                    if kind == Folder::Entities && !failures.records.is_empty() {
+                        together::restore_transfers(
+                            &around,
+                            backend.as_deref(),
+                            batch.iter().filter_map(|(key, record, seq, _)| {
+                                current_seqs.contains(seq).then_some((*key, record))
+                            }),
+                            &mut failures,
+                        );
+                    }
                     if !claims.is_empty() {
                         resolved.reserve(claims.len());
                         for (key, snapshot) in claims {

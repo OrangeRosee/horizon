@@ -2514,3 +2514,47 @@ fn terminal_handoff_matches_a_repaired_record_with_its_own_column() {
         );
     }
 }
+
+#[test]
+#[ignore = "daily"]
+fn failed_destination_keeps_the_moved_entity_in_the_unloaded_source() {
+    crate::game::native_guest_turn_tests::with_guests(|game| {
+        let source = (0, 0);
+        let destination = (32, 0);
+        let moved = [9, 7, 0, 1];
+        let other = [9, 7, 0, 2];
+        game.world.chunks.remove(&source);
+        game.world.chunks.insert(
+            destination,
+            std::sync::Arc::new(horizon_client::chunk::Chunk::empty(32, 0)),
+        );
+        let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+        for (id, uuid, x) in [(998, moved, 512.5), (999, other, 0.5)] {
+            let at = Vec3::new(x, 64.0, 4.5);
+            game.mobs.push(Mob::new(id, cow.clone(), at, 0.0));
+            game.persist.uuids.insert(id, uuid);
+        }
+        let old = horizon_core::nbt::Tag::compound([
+            ("id", horizon_core::nbt::Tag::String("minecraft:cow".into())),
+            ("UUID", horizon_core::nbt::Tag::IntArray(moved.to_vec())),
+        ]);
+        game.save.save_entities(vec![(source, vec![old])]).unwrap();
+        let blocked = game.save.root.join("entities/r.1.0.mca");
+        std::fs::create_dir(&blocked).unwrap();
+        assert!(game.save_entities_with(true, true).is_err());
+        assert_eq!(saved_copies_in(game, other, &[source]), 1);
+        assert_eq!(saved_copies_in(game, moved, &[source]), 1);
+        assert!(game.save_entities_with(true, true).is_err());
+        assert_eq!(saved_copies_in(game, moved, &[source]), 1);
+        game.save.write_refused(true).unwrap();
+        assert!(game.save.flush().is_err());
+        assert_eq!(saved_copies_in(game, moved, &[source]), 1);
+        std::fs::remove_dir(blocked).unwrap();
+        game.save.write_refused(true).unwrap();
+        // The writer remembers the original I/O error even after a successful retry.
+        assert!(game.save.flush().is_err());
+        assert_eq!(saved_copies_in(game, moved, &[source]), 0);
+        assert_eq!(saved_copies_in(game, moved, &[destination]), 1);
+        assert_eq!(saved_copies_in(game, other, &[source]), 1);
+    });
+}
