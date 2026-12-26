@@ -3352,23 +3352,27 @@ pub(super) fn push_entities(
     }
     // Cramming: a quarter of the ticks spent with `maxEntityCramming` or more
     // others around that are not riding anything hurts it by 6. Boats and
-    // minecarts are among them, the one it rides too, and ride nothing; each
-    // makes its push where it ticks, so they are no targets here.
+    // minecarts are among them, the one it rides too; each makes its push where
+    // it ticks, so they are no targets here.
     let limit = usize::try_from(w.max_entity_cramming).unwrap_or(0);
-    let vehicles = w.vehicles.map_or(0, |v| {
+    let vehicles = |riding_too: bool| {
+        let Some(v) = w.vehicles else {
+            return 0;
+        };
         // The search is skipped while all of them together would not fill the crowd.
         if limit == 0 || targets.len() + v.len() < limit {
             return 0;
         }
         let own = w.teams.of(Who::Mob(m.id));
-        v.count_in(bounds, limit, |id| {
-            crate::scoreboard::pushable_by(own, w.teams.of(Who::Mob(id)), true)
+        v.count_in(bounds, limit, |id, rides| {
+            (riding_too || !rides)
+                && crate::scoreboard::pushable_by(own, w.teams.of(Who::Mob(id)), true)
         })
-    });
+    };
     if limit > 0
-        && targets.len() + vehicles >= limit
+        && targets.len() + vehicles(true) >= limit
         && m.random.next_int_bound(4).unwrap_or(1) == 0
-        && targets.iter().filter(|t| !t.2).count() + vehicles >= limit
+        && targets.iter().filter(|t| !t.2).count() + vehicles(false) >= limit
     {
         m.damage(level, 6.0, Damage::of(DamageKind::Cramming));
         hurt_teleports(m, w, events);

@@ -103,7 +103,7 @@ fn boats_and_minecarts_are_counted_for_cramming() {
                     Vec3::new(x - half, 1.0, 0.5 - half),
                     Vec3::new(x + half, 1.0 + height, 0.5 + half),
                 );
-                (200 + i, bounds)
+                (200 + i, false, bounds)
             }))
         };
         // A pig on foot and one that rides, a cart among others.

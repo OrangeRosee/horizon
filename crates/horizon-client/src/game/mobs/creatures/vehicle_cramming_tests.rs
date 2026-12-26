@@ -46,6 +46,7 @@ fn a_crowd_of_vehicles_hurts_a_mob() {
     let ridden = "minecraft:minecart 8.5 100 8.5 {Passengers:[{id:\"minecraft:pig\",NoAI:1b}]}";
     let riding =
         "minecraft:minecart 8.5 100 8.5 {Passengers:[{id:\"minecraft:cow\",NoAI:1b,Age:0}]}";
+    let carrier = "minecraft:pig 8.5 100 8.5 {NoAI:1b,Passengers:[{id:\"minecraft:minecart\"}]}";
     for (name, summons, hurt) in [
         ("two minecarts", vec![cow, cart, cart], 0.0),
         ("three minecarts", vec![cow, cart, cart, cart], 6.0),
@@ -54,6 +55,7 @@ fn a_crowd_of_vehicles_hurts_a_mob() {
         ("a rider is left out", vec![cow, cart, ridden], 0.0),
         ("its minecart is not", vec![cow, cart, cart, ridden], 6.0),
         ("nor the mob's own", vec![riding, cart, cart], 6.0),
+        ("a minecart that rides is", vec![cow, cart, carrier], 0.0),
     ] {
         assert_eq!(first_hurt(&summons), hurt, "{name}");
     }
