@@ -1731,6 +1731,13 @@ pub(crate) fn effects_from_blocks(
             // below still uses the movements captured before that hurt.
             hurt_teleports(m, w, events);
         }
+        // SlimeBlock.stepOn: a slow walk on slime drags the horizontal speed.
+        if name == "minecraft:slime_block"
+            && let Some(scale) = crate::entities::slime_step_on_scale(m.velocity.y)
+        {
+            m.velocity.x *= scale;
+            m.velocity.z *= scale;
+        }
         // BrittleIceBlock.shouldEntityIncreaseCracking for a mob: not one of
         // the tagged kinds, and only with mob griefing.
         if name == "minecraft:brittle_ice"
@@ -10119,6 +10126,10 @@ mod trader_llama_no_ai_tests {
 #[cfg(test)]
 #[path = "hurt_teleport_contact_tests.rs"]
 mod hurt_teleport_contact_tests;
+
+#[cfg(test)]
+#[path = "slime_step_tests.rs"]
+mod slime_step_tests;
 
 #[cfg(test)]
 #[path = "contact_scan_tests.rs"]
