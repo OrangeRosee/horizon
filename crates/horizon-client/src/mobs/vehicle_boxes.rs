@@ -22,15 +22,20 @@ impl VehicleBoxes {
         boxes
     }
     /// Take the boxes of `vehicles`, unless the lists they come from, at `stamps`, are unwritten
-    /// since the last time.
+    /// since the last time. Which of them `rides` something is asked every time: getting on or off
+    /// writes neither list.
     pub fn refresh(
         &mut self,
         stamps: [ListStamp; 2],
-        vehicles: impl Iterator<Item = (u32, bool, Aabb)>,
+        vehicles: impl Iterator<Item = (u32, Aabb)>,
+        rides: impl Fn(u32) -> bool,
     ) {
         if self.stamps != Some(stamps) {
-            self.rebuild(vehicles);
+            self.rebuild(vehicles.map(|(id, bounds)| (id, false, bounds)));
             self.stamps = Some(stamps);
+        }
+        for (id, riding, _) in &mut self.rows {
+            *riding = rides(*id);
         }
     }
     fn rebuild(&mut self, vehicles: impl Iterator<Item = (u32, bool, Aabb)>) {
@@ -92,16 +97,16 @@ mod tests {
     fn takes_the_boxes_again_only_after_a_write() {
         let (mut boats, carts) = (JoinList::<u32>::default(), JoinList::<u32>::default());
         let mut vehicles = VehicleBoxes::default();
-        let mut refresh = |boats: &JoinList<u32>, x: f64| {
-            vehicles.refresh(
-                [boats.stamp(), carts.stamp()],
-                [(1, false, at(x))].into_iter(),
-            );
-            vehicles.count_in(at(0.0), 9, |_, _| true)
+        let mut refresh = |boats: &JoinList<u32>, x: f64, rides: bool| {
+            let stamps = [boats.stamp(), carts.stamp()];
+            vehicles.refresh(stamps, [(1, at(x))].into_iter(), |_| rides);
+            vehicles.count_in(at(0.0), 9, |_, rides| !rides)
         };
-        assert_eq!(refresh(&boats, 0.0), 1);
-        assert_eq!(refresh(&boats, 50.0), 1, "neither list was written");
+        assert_eq!(refresh(&boats, 0.0, false), 1);
+        assert_eq!(refresh(&boats, 50.0, false), 1, "neither list was written");
+        assert_eq!(refresh(&boats, 50.0, true), 0, "it got on something");
+        assert_eq!(refresh(&boats, 50.0, false), 1, "and off again");
         boats.clear();
-        assert_eq!(refresh(&boats, 50.0), 0);
+        assert_eq!(refresh(&boats, 50.0, false), 0);
     }
 }

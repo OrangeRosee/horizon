@@ -245,8 +245,8 @@ impl Game<'_> {
             vehicles.refresh(
                 [self.boats.stamp(), self.carts.stamp()],
                 (self.boats.iter().map(|b| (b.id, b.bounds())))
-                    .chain(self.carts.iter().map(|c| (c.id, c.bounds())))
-                    .map(|(id, bounds)| (id, rides(id), bounds)),
+                    .chain(self.carts.iter().map(|c| (c.id, c.bounds()))),
+                rides,
             );
             self.vehicle_boxes = vehicles;
             // Every mob of the pass has ticked (or none was ever there): the loan
