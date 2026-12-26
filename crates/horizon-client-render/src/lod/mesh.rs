@@ -12,6 +12,9 @@ use horizon_core::position::BlockPos;
 use horizon_world::registry::BlockStateId;
 use std::collections::BTreeMap;
 
+mod tint;
+use tint::TileTints;
+
 const CELLS: usize = 16;
 
 pub(super) struct EdgeColumn<'a> {
@@ -23,7 +26,7 @@ pub(super) struct EdgeColumn<'a> {
     pub unknown: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Tint {
     None,
     Grass,
@@ -83,9 +86,14 @@ impl Look for [u32; 2] {
         self
     }
 }
+struct TileContext<'a> {
+    worker: &'a WorkerContext,
+    tints: TileTints<'a>,
+}
 #[derive(Default)]
 pub(super) struct Mesher {
     styles: FxHashMap<(BlockStateId, u8), Styles>,
+    pub(super) biome_blend: u8,
     /// The block whose top is drawn where snow lies (`SNOW_ON_TOP`).
     snow: Option<BlockStateId>,
     /// Whether quads get their looks (`crate::mesher::QuadLook`), as the section mesher's
@@ -107,6 +115,10 @@ impl Mesher {
         finer: &[TileKey],
     ) -> SectionMesh {
         let (c, b) = (covered, covered_bounds);
+        let context = &mut TileContext {
+            worker: context,
+            tints: TileTints::new(key, columns, neighbors, self.biome_blend),
+        };
         match self.looks != 0 {
             false => {
                 let material = |s: &Span, d, at| self.material(s, d, at, context);
@@ -118,14 +130,13 @@ impl Mesher {
             }
         }
     }
-    /// `at`: the block column the face covers, for the grass colours that
-    /// change across a biome (swamps).
+    /// `at`: the block column the face covers, for biome blending and swamp grass.
     fn material<L: Look>(
         &mut self,
         span: &Span,
         direction: Direction,
         at: [i32; 2],
-        context: &WorkerContext,
+        context: &mut TileContext<'_>,
     ) -> Material<L> {
         if span.light & SNOW_ON_TOP != 0 {
             let bare = Span {
@@ -138,6 +149,7 @@ impl Mesher {
             }
             let state = *self.snow.get_or_insert_with(|| {
                 let snow = context
+                    .worker
                     .assets
                     .registry
                     .default_state("minecraft:snow_block");
@@ -148,6 +160,10 @@ impl Mesher {
                 .faces;
             return Material { faces, ..ground };
         }
+        let TileContext {
+            worker: context,
+            tints,
+        } = context;
         let styles = *self
             .styles
             .entry((span.state, direction as u8))
@@ -258,7 +274,6 @@ impl Mesher {
                     water_amount: 0,
                 }
             });
-        let biome = context.biomes.get(span.biome);
         let looks = self.looks;
         let fluid = styles.fluid != 0;
         let shade = match direction {
@@ -270,18 +285,7 @@ impl Mesher {
         Material {
             faces: styles.faces.map(|face| {
                 face.map(|face| {
-                    let rgb = match face.tint {
-                        Tint::None => 0xffffff,
-                        Tint::Grass => {
-                            context
-                                .biomes
-                                .grass(span.biome, f64::from(at[0]), f64::from(at[1]))
-                        }
-                        Tint::Foliage => biome.foliage,
-                        Tint::Dry => biome.dry_foliage,
-                        Tint::Water => biome.water,
-                        Tint::Constant(color) => color,
-                    };
+                    let rgb = tints.resolve(face.tint, span, at, &context.biomes);
                     let level = context.tables.facts(span.state).map_or(0, |f| f.emission);
                     let color = far_color(
                         rgb,
@@ -566,14 +570,16 @@ fn mesh_columns_with_edges<L: Look>(
     mut material: impl FnMut(&Span, Direction, [i32; 2]) -> Material<L>,
 ) -> SectionMesh {
     assert_eq!(columns.len(), CELLS * CELLS);
+    let [ox, _, oz] = key.origin();
+    // Neighbour and heightmap lookups only classify materials.
+    let probe = [ox - 1, oz];
     // The heightmap columns are built here and borrowed like the tile's own.
     let heightmap_columns: Vec<Spans>;
     let heightmap_refs: Vec<&[Span]>;
     let heightmap_edges: [Vec<Spans>; 4];
     let heightmap_neighbors: [Vec<EdgeColumn<'_>>; 4];
     let (columns, neighbors) = if key.level >= HEIGHTMAP_LEVEL {
-        let [ox, _, oz] = key.origin();
-        let mut fluid = |span: &Span| material(span, Direction::Up, [ox, oz]).fluid != 0;
+        let mut fluid = |span: &Span| material(span, Direction::Up, probe).fluid != 0;
         heightmap_columns = columns
             .iter()
             .map(|column| heightmap(column, &mut fluid))
@@ -607,7 +613,6 @@ fn mesh_columns_with_edges<L: Look>(
         start
     });
     let stride = key.size() / CELLS as i32;
-    let [ox, _, oz] = key.origin();
     // A cell meets full-detail or finer terrain: it is meshed in smaller steps.
     let cell_step = |x: usize, z: usize| {
         let (wx, wz) = (ox + x as i32 * stride, oz + z as i32 * stride);
@@ -634,8 +639,7 @@ fn mesh_columns_with_edges<L: Look>(
         |x, z| cell_step(x, z) == stride,
         |span| material(span, Direction::Up, [ox, oz]).fluid != 0,
     );
-    // A cell's faces take the colours at its centre. The tile's neighbours'
-    // columns only hide faces, so their colours never show.
+    // The tile's own faces sample at cell centres.
     let centre = |i: usize| {
         if i < CELLS * CELLS {
             [
@@ -643,7 +647,7 @@ fn mesh_columns_with_edges<L: Look>(
                 oz + (i / CELLS) as i32 * stride + stride / 2,
             ]
         } else {
-            [ox, oz]
+            probe
         }
     };
     let mut materials = Vec::new();
