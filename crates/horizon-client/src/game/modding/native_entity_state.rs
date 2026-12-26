@@ -2690,7 +2690,7 @@ mod pose_tests {
             game.mobs[0].extra.flag = true;
             game.mobs[1].extra.ints[0] |= horizon_client::mobs::fox::CROUCHING;
             game.mobs[2].ai.aggressive = false;
-            game.mobs[2].extra.variant = horizon_client::mobs::panda::AGGRESSIVE.into();
+            game.mobs[2].extra.variant = horizon_client::mobs::panda::AGGRESSIVE;
             assert_eq!(reads(game), [true; 3]);
             assert_eq!(game.entity(44).unwrap().pose(game), Some("standing"));
         });

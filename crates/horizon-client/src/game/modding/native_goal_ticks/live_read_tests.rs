@@ -550,7 +550,7 @@ fn scoped_host_crouch_and_anger_follow_the_types_that_answer_for_themselves() {
         panda.ai.aggressive = true;
         assert_eq!(reads(panda), (false, false));
         let mut panda = mob("minecraft:panda");
-        panda.extra.variant = horizon_client::mobs::panda::AGGRESSIVE.into();
+        panda.extra.variant = horizon_client::mobs::panda::AGGRESSIVE;
         assert_eq!(reads(panda), (false, true));
     });
 }
