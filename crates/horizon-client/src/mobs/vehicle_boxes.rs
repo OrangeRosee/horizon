@@ -78,7 +78,10 @@ mod tests {
         assert_eq!(vehicles.len(), 6);
         assert_eq!(vehicles.count_in(at(0.0), 9, |_, _| true), 4);
         assert_eq!(vehicles.count_in(at(0.0), 9, |id, _| id != 2), 3);
-        assert_eq!(vehicles.count_in(at(0.0), 9, |id, rides| id != 2 && !rides), 2);
+        assert_eq!(
+            vehicles.count_in(at(0.0), 9, |id, rides| id != 2 && !rides),
+            2
+        );
         assert_eq!(vehicles.count_in(at(0.0), 2, |_, _| true), 2, "stops there");
         assert_eq!(vehicles.count_in(at(0.0), 0, |_, _| true), 0);
         assert_eq!(vehicles.count_in(at(5000.5), 9, |_, _| true), 1);
@@ -90,7 +93,10 @@ mod tests {
         let (mut boats, carts) = (JoinList::<u32>::default(), JoinList::<u32>::default());
         let mut vehicles = VehicleBoxes::default();
         let mut refresh = |boats: &JoinList<u32>, x: f64| {
-            vehicles.refresh([boats.stamp(), carts.stamp()], [(1, false, at(x))].into_iter());
+            vehicles.refresh(
+                [boats.stamp(), carts.stamp()],
+                [(1, false, at(x))].into_iter(),
+            );
             vehicles.count_in(at(0.0), 9, |_, _| true)
         };
         assert_eq!(refresh(&boats, 0.0), 1);
