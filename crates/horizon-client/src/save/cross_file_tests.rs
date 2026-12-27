@@ -344,6 +344,38 @@ fn retry_unblocked(save: &SaveDir) {
 }
 
 #[test]
+fn moving_the_only_tree_keeps_it_through_a_refused_empty_record_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let save = SaveDir::new(dir.path().into(), LevelShape::OVERWORLD);
+    let source = (0, 0);
+    save.save_entities(vec![(source, vec![cart(ENTRY)])])
+        .unwrap();
+    let old = save.try_load_entities(0, 0).unwrap();
+    refuse_region(&save, 1);
+    assert!(
+        save.save_merged_entities(
+            vec![(source, vec![]), ((32, 0), vec![cart(EXIT)])],
+            HashMap::from([(source, old)]),
+            true,
+            None,
+            None,
+        )
+        .is_err()
+    );
+    assert_eq!(on_disk(&save, 0), [cart(ENTRY)]);
+    // The pending deletion is the live view. A retry while the destination
+    // is still blocked must keep the fallback on disk, invisible to loads.
+    assert!(save.try_load_entities(0, 0).unwrap().is_empty());
+    save.write_refused(true).unwrap();
+    save.flush().unwrap();
+    assert_eq!(on_disk(&save, 0), [cart(ENTRY)]);
+    assert!(on_disk(&save, 32).is_empty());
+    retry_unblocked(&save);
+    assert!(on_disk(&save, 0).is_empty());
+    assert_eq!(on_disk(&save, 32), [cart(EXIT)]);
+}
+
+#[test]
 fn an_empty_source_keeps_its_refused_cart_until_retry() {
     let dir = tempfile::tempdir().unwrap();
     let save = refused_cart_transfer(dir.path());
@@ -481,7 +513,7 @@ fn a_split_cart_and_rider_restore_only_the_member_that_failed() {
         );
         assert_eq!(on_disk(&save, 0), [cow(), entity(lost.0, lost.1, ENTRY)]);
         assert!(on_disk(&save, 32).is_empty());
-        assert_eq!(on_disk(&save, 64), [saved.clone()]);
+        assert_eq!(on_disk(&save, 64), std::slice::from_ref(&saved));
         retry_unblocked(&save);
         assert_eq!(on_disk(&save, 0), [cow()]);
         assert_eq!(on_disk(&save, 32), [refused]);
