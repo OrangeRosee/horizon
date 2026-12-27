@@ -457,6 +457,65 @@ fn a_second_merge_keeps_both_the_old_and_new_fallbacks() {
 }
 
 #[test]
+fn whole_saves_queued_during_a_move_inherit_its_fallback() {
+    for fail_on in [faults::READ, "entities"] {
+        let dir = tempfile::tempdir().unwrap();
+        let save = SaveDir::new(dir.path().into(), LevelShape::OVERWORLD);
+        save.save_entities(vec![((0, 0), vec![cart(ENTRY)])])
+            .unwrap();
+        let (tell, reached) = mpsc::channel();
+        let (resume, wait) = mpsc::channel();
+        let wait = Mutex::new(wait);
+        faults::set(
+            dir.path(),
+            Some(Arc::new(move |_, kind, region| {
+                if kind != fail_on || region != (1, 0) {
+                    return false;
+                }
+                tell.send(()).unwrap();
+                wait.lock()
+                    .unwrap()
+                    .recv_timeout(std::time::Duration::from_secs(30))
+                    .unwrap();
+                true
+            })),
+        );
+        let mut edits = HashMap::<_, EntityEdit>::new();
+        edits
+            .entry((0, 0))
+            .or_default()
+            .remove
+            .extend([CART, RIDER]);
+        edits.entry((32, 0)).or_default().add.push(cart(EXIT));
+        queue_cross_file_move(&save, edits, false);
+        reached
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .unwrap();
+        let register = |key, tree| {
+            let record = Record::Tag(Arc::new(entity_record(key, vec![tree])));
+            save.register(Folder::Entities, vec![(key, record)], vec![])
+                .unwrap()
+        };
+        let source = register((0, 0), cow());
+        let destination = register((32, 0), cart(EXIT));
+        refuse_region(&save, 1);
+        resume.send(()).unwrap();
+        save.submit(source).unwrap();
+        save.flush().unwrap();
+        assert_eq!(on_disk(&save, 0), [cow(), cart(ENTRY)], "{fail_on}");
+        assert_eq!(save.try_load_entities(0, 0).unwrap(), [cow()]);
+        save.submit(destination).unwrap();
+        save.write_refused(true).unwrap();
+        save.flush().unwrap();
+        assert_eq!(on_disk(&save, 0), [cow(), cart(ENTRY)]);
+        assert!(on_disk(&save, 32).is_empty());
+        retry_unblocked(&save);
+        assert_eq!(on_disk(&save, 0), [cow()]);
+        assert_eq!(on_disk(&save, 32), [cart(EXIT)]);
+    }
+}
+
+#[test]
 fn registering_a_destination_replacement_does_not_settle_the_transfer() {
     let dir = tempfile::tempdir().unwrap();
     let save = refused_cart_transfer(dir.path());

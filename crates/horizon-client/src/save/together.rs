@@ -331,14 +331,44 @@ impl Running {
                     held.extend(&removals[&key]);
                     // Still owed: whether it is in there is not known.
                     if owed.remove(&key).is_none() {
-                        self.go_on(Err(error.to_string()))?;
+                        self.failed.get_or_insert_with(|| error.to_string());
                     }
                 }
             }
         }
+        if !self.job.apart
+            && let Some(error) = &self.failed
+        {
+            // Even a failed destination read can be followed by a whole
+            // source save which has already seen the queued removal. Hand
+            // it the originals without committing any part of this job.
+            for (key, chunk) in files.into_values().flatten() {
+                if !removals[&key].is_empty() && !chunk.stored.is_empty() {
+                    let mut prior = record_of(key, chunk.stored.clone())
+                        .inherit_originals(&Arc::new(chunk.stored));
+                    if let Some(old) = self.originals.get(&key) {
+                        prior = prior.inherit_originals(old);
+                    }
+                    target.outstanding.defer_transfer(
+                        target.queue,
+                        key,
+                        self.registered.sequence,
+                        &prior,
+                        error,
+                    );
+                }
+            }
+            return Err(error.clone());
+        }
         for (keys, chunks) in files.into_values().map(|file| file.into_iter().unzip()) {
             let (keys, chunks): (Vec<Key>, Vec<StoredEdit>) = (keys, chunks);
-            for ((key, chunk), (less, full)) in keys.into_iter().zip(&chunks).zip(edited(&chunks)) {
+            let local: HashSet<_> = keys
+                .iter()
+                .filter_map(|key| self.registered.chunks.get(key))
+                .flat_map(|(_, got)| got.iter().copied())
+                .collect();
+            let changes = edited(&chunks);
+            for ((key, chunk), (less, full)) in keys.into_iter().zip(chunks).zip(changes) {
                 // One that loses something is written although it reads as before: the header in memory can be
                 // ahead of the file, after a write of it failed.
                 let due = less != chunk.stored
@@ -350,6 +380,16 @@ impl Running {
                     self.registered.written.insert(key);
                 }
                 if due {
+                    // A moved item can leave the file here, before the whole
+                    // level save ever reads the source. Keep its old tree
+                    // through the gain phase, including any passengers.
+                    let mut leaving = &removals[&key] - &local;
+                    if !leaving.is_empty() {
+                        let old = take_entities(chunk.stored, &mut leaving);
+                        if !old.is_empty() {
+                            Arc::make_mut(self.originals.entry(key).or_default()).extend(old);
+                        }
+                    }
                     losses.push((key, record_of(key, less)));
                 }
             }
@@ -532,6 +572,24 @@ impl Running {
                 &mut failed,
             );
             let complete = std::mem::take(&mut self.complete);
+            // The edit has no pending whole record of its own. Leave the
+            // intended source pending so reads hide the fallback and even
+            // an empty barrier job can retry its removal.
+            for &key in &failed.deferred {
+                target.outstanding.defer_transfer(
+                    target.queue,
+                    key,
+                    self.registered.sequence,
+                    &self.written[&key],
+                    &failed.records[&key],
+                );
+            }
+            self.registered.written.extend(
+                complete
+                    .iter()
+                    .copied()
+                    .filter(|key| failed.deferred.contains(key)),
+            );
             self.on_disk(target, complete, &failed.records);
             // A refused whole record picked up by owed() can wait for the
             // next job. It must not fail unrelated edits that reached disk.
@@ -735,6 +793,24 @@ fn stored_entities(target: &Target<'_>, (x, z): (i32, i32)) -> Result<Vec<Tag>> 
     })
 }
 
+/// Select each UUID once, keeping riders attached when their vehicle also moves.
+fn take_entities(trees: impl IntoIterator<Item = Tag>, wanted: &mut HashSet<Uuid>) -> Vec<Tag> {
+    let mut moved = Vec::new();
+    for tree in trees {
+        let root = filter_tree(
+            tree,
+            &mut |uuid| uuid.is_some_and(|id| wanted.remove(&id)),
+            &mut moved,
+            &mut Vec::new(),
+        );
+        moved.extend(root);
+        if wanted.is_empty() {
+            break;
+        }
+    }
+    moved
+}
+
 /// A failed destination has no copy of a moved entity. Put only those entities back
 /// alongside the source's new arrivals. Keep both intended records pending so a retry
 /// removes the fallback as well. A successful transfer needs no cleanup write.
@@ -761,13 +837,13 @@ pub(super) fn restore_transfers<'a>(
     let mut missing: HashSet<_> = edits.into_values().flatten().chain(added).collect();
     // A reloaded source can be saved on its own while the destination is
     // still waiting in the rejected queue. This batch wins for keys it covers.
-    let refused = target.outstanding.refused_snapshots(target.queue);
-    if failures.records.is_empty() && refused.is_empty() && missing.is_empty() {
+    let pending = target.outstanding.pending_destinations(target.queue);
+    if failures.records.is_empty() && pending.is_empty() && missing.is_empty() {
         return;
     }
-    if !refused.is_empty() {
+    if !pending.is_empty() {
         let current: HashSet<_> = records.clone().map(|(key, _)| key).collect();
-        for (key, record) in refused {
+        for (key, record) in pending {
             if !current.contains(&key)
                 && let Some(tag) = record.tag()
                 && let Some(Tag::List(entities)) = tag.tag.get("Entities")
@@ -804,19 +880,10 @@ pub(super) fn restore_transfers<'a>(
         if failures.records.contains_key(&key) {
             continue;
         }
-        let mut moved = Vec::new();
-        for tree in old.iter() {
-            if missing.is_empty() {
-                break;
-            }
-            let root = filter_tree(
-                tree.clone(),
-                &mut |uuid| uuid.is_some_and(|id| missing.remove(&id)),
-                &mut moved,
-                &mut Vec::new(),
-            );
-            moved.extend(root);
+        if missing.is_empty() {
+            break;
         }
+        let moved = take_entities(old.iter().cloned(), &mut missing);
         if !moved.is_empty() {
             let mut entities = match full {
                 Some(tag) => {
