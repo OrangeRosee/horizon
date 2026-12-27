@@ -1,0 +1,13 @@
+[package]
+name = "transfer-proof"
+version = "0.1.0"
+edition = "2024"
+[dependencies]
+horizon-client-lib = { path = "../../crates/horizon-client-lib", default-features = false, features = ["audio"] }
+horizon-core = { path = "../../crates/horizon-core" }
+[workspace]
+[patch.crates-io]
+wgpu-hal = { path = "../../third_party/wgpu-hal" }
+naga = { path = "../../third_party/naga" }
+pp-rs = { path = "../../third_party/pp-rs" }
+libmimalloc-sys = { path = "../../third_party/libmimalloc-sys" }

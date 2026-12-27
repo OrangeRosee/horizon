@@ -1,0 +1,28 @@
+name: Reopen moved-item region files
+on:
+  push:
+    branches: [moved-items-proof]
+permissions:
+  contents: read
+jobs:
+  reopen:
+    if: github.repository == 'OrangeRosee/horizon'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_NET_RETRY: "5"
+      HORIZON_TELEMETRY_URL: "off"
+      HORIZON_NO_AUDIO: "1"
+      HORIZON_NO_SCCACHE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain and client headers
+        run: |
+          HOSTED=true tools/ci/install_rust.sh libasound2-dev libudev-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libvulkan-dev
+          rustup default stable
+      - name: Block the destination and inspect the files with world_entities
+        run: bash work/codex-tools/proof30109.sh
