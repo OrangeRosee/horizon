@@ -277,6 +277,9 @@ pub(super) struct Running {
     /// record across both phases, even if its own loss was the final write.
     written: HashMap<Key, Record>,
     complete: Vec<Key>,
+    /// Keep earlier removals visible until the pending record they mask
+    /// has been replaced or retired, including during recovery writes.
+    settling: HashMap<Key, HashSet<Uuid>>,
     failed: Option<String>,
     held: HashSet<Uuid>,
 }
@@ -291,6 +294,7 @@ impl Running {
             originals: HashMap::new(),
             written: HashMap::new(),
             complete: Vec::new(),
+            settling: HashMap::new(),
             failed: None,
             held: HashSet::new(),
         }
@@ -343,12 +347,13 @@ impl Running {
             // source save which has already seen the queued removal. Hand
             // it the originals without committing any part of this job.
             for (key, chunk) in files.into_values().flatten() {
-                if !removals[&key].is_empty() && !chunk.stored.is_empty() {
-                    let mut prior = record_of(key, chunk.stored.clone())
-                        .inherit_originals(&Arc::new(chunk.stored));
-                    if let Some(old) = self.originals.get(&key) {
-                        prior = prior.inherit_originals(old);
+                if !self.older.contains_key(&key) && !removals[&key].is_empty() {
+                    let mut leaving = removals[&key].clone();
+                    let old = take_entities(chunk.stored.iter().cloned(), &mut leaving);
+                    if old.is_empty() {
+                        continue;
                     }
+                    let prior = record_of(key, chunk.stored).inherit_originals(&Arc::new(old));
                     target.outstanding.defer_transfer(
                         target.queue,
                         key,
@@ -384,10 +389,13 @@ impl Running {
                     // level save ever reads the source. Keep its old tree
                     // through the gain phase, including any passengers.
                     let mut leaving = &removals[&key] - &local;
-                    if !leaving.is_empty() {
+                    // A refused whole snapshot can describe an intermediate
+                    // destination that never held the item on disk. Keep the
+                    // actual source inherited by stored_entities instead.
+                    if !leaving.is_empty() && !self.older.contains_key(&key) {
                         let old = take_entities(chunk.stored, &mut leaving);
                         if !old.is_empty() {
-                            Arc::make_mut(self.originals.entry(key).or_default()).extend(old);
+                            self.originals.insert(key, Arc::new(old));
                         }
                     }
                     losses.push((key, record_of(key, less)));
@@ -424,14 +432,12 @@ impl Running {
             .filter(|key| !more.contains(key))
             .collect();
         self.wrote(target, losses, whole, &failed);
-        let mut edits = target.edits.lock().unwrap_or_else(|e| e.into_inner());
         for (key, entities) in owed {
             // Tried again by the next job; nothing in this one waits for it.
-            if failed.remove(&key).is_none() {
-                edits.settle(key, self.registered.sequence, &entities);
+            if failed.remove(&key).is_none() && !entities.is_empty() {
+                self.settling.insert(key, entities);
             }
         }
-        drop(edits);
         self.go_on(failed.into_values().next().map_or(Ok(()), Err))
     }
 
@@ -599,6 +605,14 @@ impl Running {
                 .find(|(key, _)| self.registered.chunks.contains_key(key))
             {
                 self.failed.get_or_insert(error);
+            }
+        }
+        if !self.settling.is_empty() {
+            let mut edits = target.edits.lock().unwrap_or_else(|e| e.into_inner());
+            for (key, entities) in self.settling {
+                if self.registered.written.contains(&key) {
+                    edits.settle(key, self.registered.sequence, &entities);
+                }
             }
         }
         let Self {

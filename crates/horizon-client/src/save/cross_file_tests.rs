@@ -284,7 +284,10 @@ fn a_refused_move_preserves_the_loaded_cart_and_rider_until_retry() {
     faults::set(&level, None);
     assert_eq!(on_disk(&save, from.0), [stays.clone(), moved.clone()]);
     assert!(on_disk(&save, to.0).is_empty());
-    assert_eq!(save.try_load_entities(from.0, 0).unwrap(), [stays.clone()]);
+    assert_eq!(
+        save.try_load_entities(from.0, 0).unwrap(),
+        std::slice::from_ref(&stays)
+    );
     retry_unblocked(&save);
     assert_eq!(on_disk(&save, from.0), [stays]);
     assert_eq!(on_disk(&save, to.0), [moved]);
@@ -456,6 +459,77 @@ fn a_second_merge_keeps_both_the_old_and_new_fallbacks() {
     assert_eq!(on_disk(&save, 32), moved);
 }
 
+fn pause_before_refusal(
+    save: &SaveDir,
+    fail_on: &'static str,
+    x: i32,
+) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let (tell, reached) = mpsc::channel();
+    let (resume, wait) = mpsc::channel();
+    let wait = Mutex::new(wait);
+    faults::set(
+        &save.root,
+        Some(Arc::new(move |_, kind, region| {
+            if kind != fail_on || region != (x, 0) {
+                return false;
+            }
+            tell.send(()).unwrap();
+            let _ = wait
+                .lock()
+                .unwrap()
+                .recv_timeout(std::time::Duration::from_secs(30));
+            true
+        })),
+    );
+    (reached, resume)
+}
+
+fn queue_cart_move(save: &SaveDir) {
+    let mut edits = HashMap::<_, EntityEdit>::new();
+    edits
+        .entry((0, 0))
+        .or_default()
+        .remove
+        .extend([CART, RIDER]);
+    edits.entry((32, 0)).or_default().add.push(cart(EXIT));
+    queue_cross_file_move(save, edits, false);
+}
+
+#[test]
+fn a_retried_removal_stays_hidden_while_another_gain_is_in_flight() {
+    let dir = tempfile::tempdir().unwrap();
+    let save = SaveDir::new(dir.path().into(), LevelShape::OVERWORLD);
+    save.save_entities(vec![((0, 0), vec![cart(ENTRY)])])
+        .unwrap();
+    faults::set(
+        dir.path(),
+        Some(Arc::new(|_, kind, region| {
+            kind == faults::READ && region == (1, 0)
+        })),
+    );
+    queue_cart_move(&save);
+    save.flush().unwrap();
+    assert_eq!(on_disk(&save, 0), [cart(ENTRY)]);
+    assert!(save.try_load_entities(0, 0).unwrap().is_empty());
+
+    // The next job retries the removal before it writes the unrelated cow.
+    let (reached, resume) = pause_before_refusal(&save, "entities", 2);
+    let mut edits = HashMap::<_, EntityEdit>::new();
+    edits.entry((64, 0)).or_default().add.push(cow());
+    queue_cross_file_move(&save, edits, true);
+    reached
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .unwrap();
+    assert!(save.try_load_entities(0, 0).unwrap().is_empty());
+    resume.send(()).unwrap();
+    save.flush().unwrap();
+    assert_eq!(on_disk(&save, 0), [cart(ENTRY)]);
+    retry_unblocked(&save);
+    assert!(on_disk(&save, 0).is_empty());
+    assert_eq!(on_disk(&save, 32), [cart(EXIT)]);
+    assert_eq!(on_disk(&save, 64), [cow()]);
+}
+
 #[test]
 fn whole_saves_queued_during_a_move_inherit_its_fallback() {
     for fail_on in [faults::READ, "entities"] {
@@ -463,31 +537,8 @@ fn whole_saves_queued_during_a_move_inherit_its_fallback() {
         let save = SaveDir::new(dir.path().into(), LevelShape::OVERWORLD);
         save.save_entities(vec![((0, 0), vec![cart(ENTRY)])])
             .unwrap();
-        let (tell, reached) = mpsc::channel();
-        let (resume, wait) = mpsc::channel();
-        let wait = Mutex::new(wait);
-        faults::set(
-            dir.path(),
-            Some(Arc::new(move |_, kind, region| {
-                if kind != fail_on || region != (1, 0) {
-                    return false;
-                }
-                tell.send(()).unwrap();
-                wait.lock()
-                    .unwrap()
-                    .recv_timeout(std::time::Duration::from_secs(30))
-                    .unwrap();
-                true
-            })),
-        );
-        let mut edits = HashMap::<_, EntityEdit>::new();
-        edits
-            .entry((0, 0))
-            .or_default()
-            .remove
-            .extend([CART, RIDER]);
-        edits.entry((32, 0)).or_default().add.push(cart(EXIT));
-        queue_cross_file_move(&save, edits, false);
+        let (reached, resume) = pause_before_refusal(&save, fail_on, 1);
+        queue_cart_move(&save);
         reached
             .recv_timeout(std::time::Duration::from_secs(30))
             .unwrap();
