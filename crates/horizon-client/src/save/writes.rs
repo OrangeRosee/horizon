@@ -118,17 +118,16 @@ impl From<bool> for Wait<'_> {
 }
 
 impl Outstanding {
-    /// Full records still waiting on disk. A newer queued snapshot may already
-    /// have replaced the one whose rejection is being reported.
+    /// A replacement of a refused record is still pending until it reaches disk.
+    /// Use the latest intended entities even if the rejection predates them.
     pub(super) fn refused_snapshots(&self, queue: &PendingWrites) -> Vec<((i32, i32), Record)> {
         let pending = queue.lock().unwrap_or_else(|e| e.into_inner());
         let rejected = self.rejected.lock().unwrap_or_else(|e| e.into_inner());
         rejected
-            .iter()
-            .filter_map(|(key, failure)| {
-                let (sequence, record) = pending.get(key)?;
-                (key.0 == Folder::Entities && *sequence == failure.sequence)
-                    .then(|| ((key.1, key.2), record.clone()))
+            .keys()
+            .filter_map(|key| {
+                let (_, record) = pending.get(key)?;
+                (key.0 == Folder::Entities).then(|| ((key.1, key.2), record.clone()))
             })
             .collect()
     }
@@ -307,14 +306,10 @@ impl SaveDir {
                 if folder == Folder::Entities
                     && let Some((_, Record::Limbo(_, prior))) = pending.get(&(folder, key.0, key.1))
                 {
-                    match &mut record {
-                        Record::Limbo(_, old) => *old = prior.clone(),
-                        Record::Tag(tag) => record = Record::Limbo(tag.clone(), prior.clone()),
-                        _ => {}
-                    }
+                    record = record.inherit_originals(prior);
                 }
                 if let Some(records) = entity_records.as_mut()
-                    && !matches!(record, Record::Delete)
+                    && !record.deletes()
                 {
                     records.insert(key);
                 }
@@ -543,6 +538,7 @@ impl SaveDir {
                             batch.iter().filter_map(|(key, record, seq, _)| {
                                 current_seqs.contains(seq).then_some((*key, record))
                             }),
+                            std::iter::empty(),
                             &mut failures,
                         );
                     }
@@ -670,7 +666,7 @@ impl SaveDir {
                                 } else {
                                     pending.remove(&key);
                                     rejected.remove(&key);
-                                    if matches!(record, Record::Delete)
+                                    if record.deletes()
                                         && let Some(records) = entity_records.as_mut()
                                     {
                                         records.remove(k);

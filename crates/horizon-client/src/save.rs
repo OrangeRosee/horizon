@@ -3295,8 +3295,8 @@ fn region_path(root: &Path, folder: &str, rx: i32, rz: i32) -> PathBuf {
 #[derive(Clone)]
 enum Record {
     Tag(Arc<NamedTag>),
-    /// The merged record and the unloaded trees it replaced, for a failed transfer.
-    Limbo(Arc<NamedTag>, Arc<Vec<Tag>>),
+    /// The merged record (None for a deletion) and the unloaded trees it replaced.
+    Limbo(Option<Arc<NamedTag>>, Arc<Vec<Tag>>),
     /// A chunk to encode on the writer thread.
     /// The old chunk's calculated blending data is taken when the save is
     /// requested ([`SaveDir::calculated_blending`]): a snapshot of that save.
@@ -3323,6 +3323,10 @@ struct Encoding {
     provenance: bool,
 }
 impl Record {
+    fn deletes(&self) -> bool {
+        matches!(self, Self::Delete | Self::Limbo(None, _))
+    }
+
     fn ensure_saveable(&self) -> std::io::Result<()> {
         if let Self::Chunk(_, encoding, _) | Self::Proto(_, encoding) = self {
             encoding
@@ -3335,7 +3339,8 @@ impl Record {
 
     fn tag(&self) -> Option<Arc<NamedTag>> {
         match self {
-            Record::Tag(t) | Record::Limbo(t, _) => Some(t.clone()),
+            Record::Tag(t) => Some(t.clone()),
+            Record::Limbo(t, _) => t.clone(),
             Record::Chunk(c, e, blending) => Some(Arc::new(encode_saved(
                 c,
                 e.registry,
@@ -5083,10 +5088,10 @@ impl SaveDir {
             let mut state = self.entity_edits.lock().unwrap_or_else(|e| e.into_inner());
             // A queued deletion and the edits after it are the entire answer.
             // Never inspect the previous record for damage in this case.
-            if matches!(
-                pending.get(&(Folder::Entities, x, z)),
-                Some((_, Record::Delete))
-            ) {
+            if pending
+                .get(&(Folder::Entities, x, z))
+                .is_some_and(|(_, record)| record.deletes())
+            {
                 let edits = state.visible(key);
                 drop(state);
                 drop(pending);
@@ -5528,16 +5533,17 @@ impl SaveDir {
             // reading another chunk's entities.
             queued
                 .into_iter()
-                .map(|queued| match queued {
-                    Queued::Write((x, z), entities) => {
-                        let tag = Arc::new(entity_record((x, z), entities));
-                        let record = match originals.remove(&(x, z)) {
-                            Some(old) => Record::Limbo(tag, Arc::new(old)),
-                            None => Record::Tag(tag),
-                        };
-                        ((x, z), record)
+                .map(|queued| {
+                    let (key, mut record) = match queued {
+                        Queued::Write(key, entities) => {
+                            (key, Record::Tag(Arc::new(entity_record(key, entities))))
+                        }
+                        Queued::Erase(key) => (key, Record::Delete),
+                    };
+                    if let Some(old) = originals.remove(&key) {
+                        record = Record::Limbo(record.tag(), Arc::new(old));
                     }
-                    Queued::Erase(key) => (key, Record::Delete),
+                    (key, record)
                 })
                 .collect()
         };
