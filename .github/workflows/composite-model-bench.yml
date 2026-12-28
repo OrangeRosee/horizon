@@ -1,0 +1,30 @@
+name: Compare composite model loading
+on:
+  push:
+    branches: [composite-model-bench]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    if: github.repository == 'OrangeRosee/horizon'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      HORIZON_TELEMETRY_URL: "off"
+      HORIZON_NO_SCCACHE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          tools/ci/install_rust.sh
+          rustup default stable
+      - name: Compare both readers and test the assets crate
+        run: bash work/codex-tools/bench30474.sh
