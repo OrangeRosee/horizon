@@ -56,3 +56,57 @@ impl Game<'_> {
         hud_layout::paint(batch, atlas, &draws);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{Screen, native_entity_refs::tests::with_client_game};
+
+    #[test]
+    #[ignore = "daily"]
+    fn subtitles_draw_over_the_inventory_with_f1() {
+        with_client_game(|game| {
+            let size = [640, 480];
+            game.title = None;
+            game.screen = Screen::Inventory;
+            game.container = None;
+            game.craft_size = 2;
+            game.settings.gui_scale = 1;
+            game.level.recipe_book.open = [false; 4];
+            game.level.recipe_book.filtering = [false; 4];
+            game.inventory.fill(None);
+            game.recipe_ui.test_viewport = Some(size);
+            game.book = None;
+            game.sign_edit = None;
+            game.ui.hide_gui = true;
+            game.settings.show_subtitles = true;
+            game.settings.notification_display_time = 10.0;
+
+            let draw_caption = |game: &mut Game<'_>| {
+                let position = game.view.position;
+                game.subtitles.overlay.get_mut().on_play(
+                    Some("subtitles.block.chest.open"),
+                    position,
+                    16.0,
+                    false,
+                    now_ms(),
+                );
+                game.hud_layers(size);
+                game.hud_layers_drawn.next_frame();
+                game.hud_layer_bounds("minecraft:subtitle_overlay")
+                    .is_some()
+            };
+            assert!(
+                draw_caption(game),
+                "F1 with an inventory still draws subtitles"
+            );
+
+            game.screen = Screen::Playing;
+            assert!(!draw_caption(game), "F1 without a screen hides subtitles");
+
+            game.screen = Screen::Inventory;
+            game.settings.show_subtitles = false;
+            assert!(!draw_caption(game), "disabled subtitles are not drawn");
+        });
+    }
+}
