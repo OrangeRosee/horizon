@@ -9,6 +9,7 @@ import hashlib
 import importlib
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -505,7 +506,8 @@ class Downloads(unittest.TestCase):
             'bin/java': {'type': 'link', 'target': '../lib/java'},
         }, io.BytesIO(b'bin'))
         self.assertEqual((home / 'lib/java').read_bytes(), b'bin')
-        self.assertTrue((home / 'lib/java').stat().st_mode & 0o111)
+        if os.name != 'nt':  # Windows has no execute bit
+            self.assertTrue((home / 'lib/java').stat().st_mode & 0o111)
         self.assertEqual((home / 'bin/java').resolve(), (home / 'lib/java').resolve())
         self.assertTrue(all(kwargs == {'timeout': datafix_worlds.DOWNLOAD_TIMEOUT}
                             for _, kwargs in self.calls))
