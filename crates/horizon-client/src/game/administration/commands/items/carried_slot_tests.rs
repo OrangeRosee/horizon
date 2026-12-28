@@ -20,6 +20,7 @@ fn a_mobs_inventory_slots_keep_their_places() {
     let mut game = server_game(&mut resources);
     game.build_registries();
     game.set_allow_commands(true);
+    assert!(game.run_command("forceload add 0 0 15 15"));
     for (kind, size) in [
         ("villager", 8),
         ("wandering_trader", 8),
@@ -62,6 +63,9 @@ fn the_2x2_waits_behind_an_open_crafting_table() {
     with_guests(|game| {
         game.build_registries();
         game.set_allow_commands(true);
+        // The player the commands run as: `@s` is them.
+        let feet = horizon_core::geometry::Vec3::new(4.5, 200.0, 4.5);
+        game.player = Some(horizon_client::motion::PlayerMotion::new(game.motion, feet).unwrap());
         let run = |game: &mut Game<'_>, command: &str| {
             assert!(game.run_command(command), "{command}");
         };
