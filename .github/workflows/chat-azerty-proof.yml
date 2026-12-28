@@ -1,0 +1,32 @@
+name: Check chat keyboard layouts
+on:
+  push:
+    branches: [chat-azerty-proof]
+permissions:
+  contents: read
+jobs:
+  input:
+    if: github.repository == 'OrangeRosee/horizon'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      HORIZON_TELEMETRY_URL: "off"
+      HORIZON_NO_SCCACHE: "1"
+      HORIZON_NO_AUDIO: "1"
+      HOSTED: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Install Rust and virtual X11 input
+        run: |
+          tools/ci/install_rust.sh libasound2-dev libudev-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-xcb-dev libfontconfig-dev libvulkan-dev xvfb xauth xdotool x11-xkb-utils xkb-data libxtst6
+          rustup default stable
+          printf '[profile.dev.package.horizon-mod-api-gen]\nopt-level = 1\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+      - name: Compare chat drafts and selection on a virtual display
+        run: bash work/codex-tools/azerty30360.sh
