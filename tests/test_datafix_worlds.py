@@ -351,7 +351,8 @@ class SourcePublication(unittest.TestCase):
 
 class Downloads(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        # Resolved, as install_runtime resolves its home: Windows may give the short name (RUNNER~1).
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(mock.patch.object(datafix_worlds, 'LOCAL', self.root))
         self.calls = []
 
@@ -458,6 +459,7 @@ class Downloads(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)  # the manifest only: nothing fetched
         self.assertEqual(list(outside.iterdir()), [])
 
+    @unittest.skipIf(os.name == 'nt', 'Windows drops sub/.. by name, so this chain stays inside')
     def test_runtime_link_chain_cannot_walk_out_after_creation(self):
         # Each target looks confined before any link exists, but once sub -> .
         # is in place, sub/../escape resolves outside the runtime home.
