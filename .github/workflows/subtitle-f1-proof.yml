@@ -1,0 +1,87 @@
+name: F1 subtitle regression proof
+on:
+  push:
+    branches:
+      - proof/f1-subtitles-30849
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test-binary:
+    if: github.repository == 'OrangeRosee/horizon'
+    runs-on: windows-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: before
+            revision: 84158abc418e02bf149930fa288d1531911f3bb8
+          - variant: after
+            revision: e0effc2ef57fffcb2da2c01279a9d2b38796151d
+    env:
+      HORIZON_SKIP_DAILY_TESTS: '1'
+      HORIZON_NO_SCCACHE: '1'
+      HORIZON_TELEMETRY_URL: 'off'
+      HORIZON_NO_AUDIO: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUSTFLAGS: '-Zthreads=1 -C target-feature=+crt-static'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+      - id: rust
+        shell: bash
+        run: echo "version=$(cat tools/ci/rust-version)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}
+          components: rust-src
+          targets: wasm32-unknown-unknown
+      - name: Enable the one exact daily test without generating all other daily bodies
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("crates/horizon-client/src/game/interface/subtitle_hud.rs")
+          s = p.read_text(encoding="utf-8")
+          old = '    #[test]\n    #[ignore = "daily"]\n    fn subtitles_draw_over_the_inventory_with_f1() {'
+          new = '    #[::core::prelude::v1::test]\n    #[ignore = "daily"]\n    fn subtitles_draw_over_the_inventory_with_f1() {'
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, new), encoding="utf-8", newline="\n")
+          PY
+          git diff --check
+          git diff --stat
+          git diff -- crates/horizon-client/src/game/interface/subtitle_hud.rs
+      - name: Build only the test executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p horizon-client --lib --no-run --no-default-features --features audio,horizon-extras --message-format=json-render-diagnostics > cargo-proof.jsonl
+          python - <<'PY'
+          import json, shutil, pathlib, hashlib, subprocess
+          rows = [json.loads(line) for line in pathlib.Path("cargo-proof.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+          exes = [x["executable"] for x in rows if x.get("reason") == "compiler-artifact" and x.get("executable") and x.get("profile", {}).get("test")]
+          assert len(exes) == 1, exes
+          out = pathlib.Path("proof-output")
+          out.mkdir()
+          target = out / "horizon-client-tests.exe"
+          shutil.copyfile(exes[0], target)
+          print("test executable sha256:", hashlib.sha256(target.read_bytes()).hexdigest())
+          test = "game::subtitle_hud::tests::subtitles_draw_over_the_inventory_with_f1"
+          listing = subprocess.check_output([str(target.resolve()), "--list", "--ignored", "--exact", test], text=True)
+          print(listing)
+          assert f"{test}: test" in listing
+          PY
+          python tools/check_pe_arch.py x64 proof-output/horizon-client-tests.exe
+          python tools/check_imports.py proof-output/horizon-client-tests.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: subtitle-f1-${{ matrix.variant }}-${{ matrix.revision }}
+          path: proof-output/horizon-client-tests.exe
+          if-no-files-found: error
+          retention-days: 1
