@@ -5951,6 +5951,16 @@ impl Game<'_> {
         }
     }
 
+    /// `return_menu_items`; behind a crafting table, the local player's 2x2 comes back.
+    fn leave_grid(&mut self) {
+        self.return_menu_items();
+        if self.craft_size == 3 && self.lan_acting.is_none() {
+            self.craft_grid[..4].swap_with_slice(&mut self.parked_inventory_grid);
+        }
+        self.craft_size = 2;
+        self.craft_table = None;
+    }
+
     pub(super) fn close_container(&mut self) {
         // `Gui.setScreen` clears the old screen's focus before it goes: the
         // key that closed the container (Tab bound to the inventory) has
@@ -5964,12 +5974,7 @@ impl Game<'_> {
         if self.remote.is_some() {
             return self.remote_close_container();
         }
-        self.return_menu_items();
-        if self.craft_size == 3 && self.lan_acting.is_none() {
-            self.craft_grid[..4].swap_with_slice(&mut self.parked_inventory_grid);
-        }
-        self.craft_size = 2;
-        self.craft_table = None;
+        self.leave_grid();
         self.open_container_slots = None;
         if let Some(key) = self.container.take() {
             // A cart's or chest boat's items go back to it.
