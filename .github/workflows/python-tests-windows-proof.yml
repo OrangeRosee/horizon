@@ -36,6 +36,16 @@ jobs:
                   os.symlink(d, os.path.join(d, "x")); print("symlinks: allowed")
               except OSError as e:
                   print("symlinks: refused", e)
+          # Where does x -> sub/../escape land once sub -> . is in place?
+          with tempfile.TemporaryDirectory() as d:
+              home = Path(d).resolve() / "outer" / "home"; home.mkdir(parents=True)
+              (home / "sub").symlink_to("."); (home / "x").symlink_to("sub/../escape")
+              print("link resolves to", (home / "x").resolve().relative_to(home.parent))
+              try:
+                  (home / "x").write_text("hi")
+              except OSError as e:
+                  print("writing through the link:", e)
+              print("files:", sorted(p.relative_to(home.parent).as_posix() for p in home.parent.rglob("escape")))
           files = sorted(p.name for p in Path("tests").glob("test_*.py"))[${{ matrix.shard }}::4]
           def run(name):
               r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", name], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
