@@ -31,11 +31,8 @@ impl Game<'_> {
             overlay.on_play(Some(&h.subtitle), at, h.range, h.looping, now);
         }
     }
+    /// The caller selects the layer using the HUD and in-game-screen visibility rule.
     pub(super) fn draw_subtitles(&self, batch: &mut HudBatch) {
-        // Hud.extractRenderState: hidden with the rest of the HUD (F1).
-        if self.ui.hide_gui {
-            return;
-        }
         let v = &self.view;
         let frame = SubtitleFrame {
             show: self.settings.show_subtitles,
