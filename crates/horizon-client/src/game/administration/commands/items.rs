@@ -900,7 +900,7 @@ impl Game<'_> {
     /// stack's own effective max in any numeric `max_stack_size` form. Applied
     /// before a command mint is prepared so the recorded count is the stored
     /// count, and by the slot writer itself for every other write.
-    fn container_limited(&self, slot: &Slot, stack: Option<ItemStack>) -> Option<ItemStack> {
+    fn ender_limited(&self, slot: &Slot, stack: Option<ItemStack>) -> Option<ItemStack> {
         fn limited(slot: &Slot) -> bool {
             match slot {
                 Slot::Ender(_) | Slot::MobInventory(..) => true,
@@ -926,7 +926,7 @@ impl Game<'_> {
         if !self.provenance_on() || !self.equipment_slot_accepts(slot, &stack) {
             return self.slot_set_by_command(slot, stack);
         }
-        let mut stack = self.container_limited(slot, stack);
+        let mut stack = self.ender_limited(slot, stack);
         // Prepare the mint for the amount the slot will actually store.
         let block = match slot {
             Slot::Block(pos, _) => Some(*pos),
@@ -1137,7 +1137,7 @@ impl Game<'_> {
                 );
                 true
             }
-            Slot::Ender(i) => self.store_ender_slot(*i, self.container_limited(s, stack)),
+            Slot::Ender(i) => self.store_ender_slot(*i, self.ender_limited(s, stack)),
             // A guest hears of it with the tick's menu sync (`Hub::sync_carried`).
             Slot::Cursor => {
                 self.carried = stack;
@@ -1145,7 +1145,7 @@ impl Game<'_> {
             }
             Slot::Crafting(i) => self.set_inventory_crafting_slot(*i, stack),
             Slot::MobInventory(id, i) => {
-                let stack = self.container_limited(s, stack);
+                let stack = self.ender_limited(s, stack);
                 self.mobs
                     .iter_mut()
                     .find(|m| m.id == *id)

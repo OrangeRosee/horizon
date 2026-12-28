@@ -116,6 +116,48 @@ fn the_2x2_waits_behind_an_open_crafting_table() {
     });
 }
 
+/// A mount's menu keeps the cursor and closes an open crafting table (`ServerPlayer.openHorseInventory`):
+/// no stack is lost.
+#[test]
+#[ignore = "daily"]
+fn a_mounts_menu_loses_neither_the_cursor_nor_a_grid() {
+    let mut resources = None;
+    let mut game = server_game(&mut resources);
+    game.build_registries();
+    game.set_allow_commands(true);
+    let feet = horizon_core::geometry::Vec3::new(4.5, 64.0, 4.5);
+    game.player = Some(horizon_client::motion::PlayerMotion::new(game.motion, feet).unwrap());
+    let kind = game
+        .res
+        .mob_types()
+        .get("minecraft:donkey")
+        .unwrap()
+        .clone();
+    let mut donkey = horizon_client::mobs::Mob::new(40, kind, feet, 0.0);
+    donkey.extra.tame = true;
+    game.mobs.push(donkey);
+    let held = |game: &Game<'_>, item: &str| -> u32 {
+        (game.inventory.iter())
+            .map(|slot| count(slot.as_ref(), item))
+            .sum()
+    };
+
+    assert!(game.run_command("item replace entity @s player.cursor with diamond 3"));
+    game.open_mount_menu(0);
+    assert_eq!(count(game.carried.as_ref(), "diamond"), 3);
+    game.close_container();
+    assert_eq!(held(&game, "diamond"), 3);
+
+    assert!(game.run_command("item replace entity @s player.crafting.3 with gold_ingot 2"));
+    game.use_table_grid([1, 64, 1]);
+    game.craft_grid[0] = Some(ItemStack::new("minecraft:stone", 1));
+    game.open_mount_menu(0);
+    assert_eq!(held(&game, "stone"), 1);
+    assert!(game.run_command("execute if items entity @s player.crafting.3 gold_ingot"));
+    game.close_container();
+    assert_eq!(held(&game, "gold_ingot"), 2);
+}
+
 /// A guest's cursor and grid, with the result `InventoryMenu.slotsChanged` makes.
 #[test]
 #[ignore = "daily"]
