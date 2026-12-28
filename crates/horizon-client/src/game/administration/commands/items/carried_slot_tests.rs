@@ -21,6 +21,8 @@ fn a_mobs_inventory_slots_keep_their_places() {
     game.build_registries();
     game.set_allow_commands(true);
     assert!(game.run_command("forceload add 0 0 15 15"));
+    // Peaceful refuses the pillager and the zombie.
+    game.ui.difficulty = 2;
     for (kind, size) in [
         ("villager", 8),
         ("wandering_trader", 8),
@@ -29,7 +31,8 @@ fn a_mobs_inventory_slots_keep_their_places() {
         ("zombie", 0),
     ] {
         let target = format!("@e[type={kind},limit=1]");
-        assert!(game.run_command(&format!("summon {kind} 4.5 200 4.5 {{NoAI:1b}}")));
+        let summon = format!("summon {kind} 4.5 200 4.5 {{NoAI:1b}}");
+        assert!(game.run_command(&summon), "{kind}");
         for slot in 0..8 {
             let put = format!(
                 "item replace entity {target} mob.inventory.{slot} with stone {}",
