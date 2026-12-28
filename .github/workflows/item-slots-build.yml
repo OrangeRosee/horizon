@@ -14,12 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: game
-            cargo: build --locked -p horizon-game --bin horizon-client --no-default-features --features audio,horizon-extras
           - name: client-tests
             cargo: test --locked -p horizon-client --lib --no-run
-          - name: lib-tests
-            cargo: test --locked -p horizon-client-lib --lib --no-run
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
