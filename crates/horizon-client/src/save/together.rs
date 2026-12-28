@@ -340,6 +340,15 @@ impl Running {
                 }
             }
         }
+        // A refused whole snapshot can be either a source or a destination
+        // that never reached disk. On a second move, the original source
+        // wins for every UUID it already protects, regardless of file order.
+        let mut protected = HashSet::new();
+        for old in self.originals.values() {
+            for tree in old.iter() {
+                tree_uuids(tree, &mut protected);
+            }
+        }
         if !self.job.apart
             && let Some(error) = &self.failed
         {
@@ -347,13 +356,15 @@ impl Running {
             // source save which has already seen the queued removal. Hand
             // it the originals without committing any part of this job.
             for (key, chunk) in files.into_values().flatten() {
-                if !self.older.contains_key(&key) && !removals[&key].is_empty() {
-                    let mut leaving = removals[&key].clone();
+                let mut leaving = &removals[&key] - &protected;
+                if !leaving.is_empty() {
                     let old = take_entities(chunk.stored.iter().cloned(), &mut leaving);
                     if old.is_empty() {
                         continue;
                     }
-                    let prior = record_of(key, chunk.stored).inherit_originals(&Arc::new(old));
+                    let originals = self.originals.entry(key).or_default();
+                    Arc::make_mut(originals).extend(old);
+                    let prior = record_of(key, chunk.stored).inherit_originals(originals);
                     target.outstanding.defer_transfer(
                         target.queue,
                         key,
@@ -389,13 +400,11 @@ impl Running {
                     // level save ever reads the source. Keep its old tree
                     // through the gain phase, including any passengers.
                     let mut leaving = &removals[&key] - &local;
-                    // A refused whole snapshot can describe an intermediate
-                    // destination that never held the item on disk. Keep the
-                    // actual source inherited by stored_entities instead.
-                    if !leaving.is_empty() && !self.older.contains_key(&key) {
+                    leaving.retain(|id| !protected.contains(id));
+                    if !leaving.is_empty() {
                         let old = take_entities(chunk.stored, &mut leaving);
                         if !old.is_empty() {
-                            self.originals.insert(key, Arc::new(old));
+                            Arc::make_mut(self.originals.entry(key).or_default()).extend(old);
                         }
                     }
                     losses.push((key, record_of(key, less)));
@@ -561,11 +570,6 @@ impl Running {
                     *record = Record::Limbo(record.tag(), old);
                 }
             }
-            let added = self
-                .registered
-                .chunks
-                .values()
-                .flat_map(|(_, got)| got.iter().copied());
             let mut failed = WriteFailures {
                 whole_files: true,
                 ..Default::default()
@@ -574,7 +578,10 @@ impl Running {
                 target,
                 None,
                 self.written.iter().map(|(key, record)| (*key, record)),
-                added,
+                self.registered
+                    .chunks
+                    .iter()
+                    .map(|(&key, (lost, got))| (key, lost, got)),
                 &mut failed,
             );
             let complete = std::mem::take(&mut self.complete);
@@ -832,7 +839,7 @@ pub(super) fn restore_transfers<'a>(
     target: &Target<'_>,
     backend: Option<&dyn Backend>,
     records: impl Iterator<Item = (Key, &'a Record)> + Clone,
-    added: impl Iterator<Item = Uuid>,
+    changes: impl Iterator<Item = (Key, &'a HashSet<Uuid>, &'a HashSet<Uuid>)>,
     failures: &mut WriteFailures,
 ) {
     if !records
@@ -843,12 +850,21 @@ pub(super) fn restore_transfers<'a>(
     }
     // An empty barrier job can retry the source before the failed additions
     // are resubmitted. Those UUIDs still need their fallback during the gap.
-    let edits = target
+    let mut edits = target
         .edits
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .unwritten();
-    let mut missing: HashSet<_> = edits.into_values().flatten().chain(added).collect();
+    // Registered drops after recovery. Apply this job's removals now so a
+    // picked-up item cannot be restored for a superseded failed addition.
+    let mut missing = HashSet::new();
+    for (key, lost, got) in changes {
+        if let Some(earlier) = edits.get_mut(&key) {
+            earlier.retain(|id| !lost.contains(id));
+        }
+        missing.extend(got.iter().copied());
+    }
+    missing.extend(edits.into_values().flatten());
     // A reloaded source can be saved on its own while the destination is
     // still waiting in the rejected queue. This batch wins for keys it covers.
     let pending = target.outstanding.pending_destinations(target.queue);
