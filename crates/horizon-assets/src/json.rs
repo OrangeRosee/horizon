@@ -274,3 +274,25 @@ pub(crate) fn identifier(name: &str) -> Result<String> {
     }
     Ok(format!("{namespace}:{path}"))
 }
+
+#[test]
+fn large_ordered_object_keeps_every_name_and_value_in_document_order() {
+    use std::fmt::Write;
+
+    const COUNT: usize = 50_000;
+    let mut json = String::from("{");
+    for i in 0..COUNT {
+        if i != 0 {
+            json.push(',');
+        }
+        write!(json, r#""part{i}":{i}"#).unwrap();
+    }
+    json.push('}');
+
+    let members = ordered_object(serde_json::from_str(&json).unwrap()).unwrap();
+    assert_eq!(members.len(), COUNT);
+    for (i, (name, value)) in members.into_iter().enumerate() {
+        assert_eq!(name, format!("part{i}"));
+        assert_eq!(value.get(), i.to_string());
+    }
+}
