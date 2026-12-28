@@ -1329,6 +1329,9 @@ struct Game<'a> {
     selected: usize,
     carried: Option<ItemStack>,
     craft_grid: Vec<Option<ItemStack>>,
+    /// What the local player's inventory menu holds in its 2x2 while an open crafting table has
+    /// `craft_grid`: `Player.inventoryMenu` keeps its own grid behind another menu.
+    parked_inventory_grid: [Option<ItemStack>; 4],
     craft_size: usize,
     /// The crafting table the 3x3 grid belongs to (`CraftingMenu.access`).
     craft_table: Option<[i32; 3]>,
@@ -4918,8 +4921,7 @@ impl Game<'_> {
             return;
         }
         if &*name == "minecraft:crafting_table" {
-            self.craft_size = 3;
-            self.craft_table = Some(pos);
+            self.use_table_grid(pos);
         } else if &*name == "minecraft:ender_chest" {
             self.open_ender_chest(key);
             // EnderChestBlock.useWithoutItem
@@ -5924,6 +5926,31 @@ impl Game<'_> {
         }
     }
 
+    /// The crafting table at `pos` opens: its 3x3 takes `craft_grid`, and the local player's 2x2
+    /// waits in `parked_inventory_grid` until `close_container`.
+    fn use_table_grid(&mut self, pos: [i32; 3]) {
+        if self.craft_size == 2 && self.lan_acting.is_none() && self.remote.is_none() {
+            self.craft_grid[..4].swap_with_slice(&mut self.parked_inventory_grid);
+        }
+        self.craft_size = 3;
+        self.craft_table = Some(pos);
+    }
+
+    /// The cursor and the crafting grid go back to the acting player's inventory, or to the ground
+    /// when it is full (`AbstractContainerMenu.removed`, `clearContainer`).
+    fn return_menu_items(&mut self) {
+        let mut returned: Vec<ItemStack> = self.carried.take().into_iter().collect();
+        returned.extend(self.craft_grid.iter_mut().filter_map(Option::take));
+        for stack in returned {
+            if let Some(rest) = self.add_stack_to_inventory(stack)
+                && let Some(eye) = self.eye_position()
+            {
+                // AbstractContainerMenu.dropOrPlaceInInventory: `drop(stack, false)`.
+                self.throw_from_eyes(rest, eye, false, false);
+            }
+        }
+    }
+
     pub(super) fn close_container(&mut self) {
         // `Gui.setScreen` clears the old screen's focus before it goes: the
         // key that closed the container (Tab bound to the inventory) has
@@ -5937,15 +5964,9 @@ impl Game<'_> {
         if self.remote.is_some() {
             return self.remote_close_container();
         }
-        let mut returned: Vec<ItemStack> = self.carried.take().into_iter().collect();
-        returned.extend(self.craft_grid.iter_mut().filter_map(Option::take));
-        for stack in returned {
-            if let Some(rest) = self.add_stack_to_inventory(stack)
-                && let Some(eye) = self.eye_position()
-            {
-                // AbstractContainerMenu.dropOrPlaceInInventory: `drop(stack, false)`.
-                self.throw_from_eyes(rest, eye, false, false);
-            }
+        self.return_menu_items();
+        if self.craft_size == 3 && self.lan_acting.is_none() {
+            self.craft_grid[..4].swap_with_slice(&mut self.parked_inventory_grid);
         }
         self.craft_size = 2;
         self.craft_table = None;
@@ -12414,6 +12435,7 @@ impl<'a> Game<'a> {
             selected: 0,
             carried: None,
             craft_grid: vec![None; 9],
+            parked_inventory_grid: Default::default(),
             craft_size: 2,
             craft_table: None,
             inv_drag: None,
