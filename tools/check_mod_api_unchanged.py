@@ -166,8 +166,12 @@ PROVIDER_REGISTRATION = re.compile(
 def read_text(path, root_marks):
     """A file's text with each source folder's path replaced, so two worktrees' outputs compare."""
     text = path.read_bytes().decode("utf-8", errors="replace")
-    for mark in root_marks:
-        text = text.replace(str(mark), ROOT_MARK)
+    for mark in map(str, root_marks):
+        if "\\" in mark:
+            # A Windows path in a Rust string (`#[path = "C:\\\\horizon\\\\crates/..."]`) has its backslashes doubled.
+            text = re.sub(re.escape(mark.replace("\\", "\\\\")) + r'([^"\n]*)',
+                          lambda found: ROOT_MARK + found[1].replace("\\\\", "/"), text)
+        text = text.replace(mark, ROOT_MARK)
     return text
 
 
