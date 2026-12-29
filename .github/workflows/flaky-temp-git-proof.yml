@@ -1,0 +1,13 @@
+name: flaky-temp-git-proof
+on:
+  push:
+    branches: [flaky-temp-git-proof]
+permissions:
+  contents: read
+jobs:
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 tools/ci/git_race_proof.py 3000
