@@ -287,6 +287,70 @@ fn copies_an_instance_but_only_what_a_shared_folder_holds_for_one() {
     let _ = fs::remove_dir_all(&root);
 }
 
+#[test]
+fn shared_import_follows_filesystem_name_case() {
+    let root = scratch("shared-case");
+    let mut found = source(&root.join("game"));
+    found.shared = true;
+    let files = [
+        "Saves/World/level.dat",
+        "Mods/example.jar",
+        "Config/example.cfg",
+        "ResourcePacks/example.zip",
+        "ShaderPacks/example.zip",
+        "Screenshots/example.png",
+        "Options.txt",
+        "Servers.dat",
+        "OptionsShaders.txt",
+    ];
+    for f in files {
+        write(&found.game.join(f), f);
+    }
+    write(&found.game.join("Versions/example.jar"), "launcher data");
+    write(&found.game.join("launcher_profiles.json"), "{}");
+
+    // On a volume distinguishing the names, the separate lowercase mods
+    // folder is an instance folder, but the uppercase one is not.
+    let aliases = found.game.join("mods").is_dir();
+    if !aliases {
+        write(&found.game.join("mods/other.jar"), "other");
+    }
+    let to = root.join("to");
+    copy_game(&found, &to).unwrap();
+    for f in files {
+        if aliases {
+            assert_eq!(
+                fs::read_to_string(to.join(f)).as_deref().ok(),
+                Some(f),
+                "{f}"
+            );
+            assert_eq!(
+                fs::read_to_string(to.join(f.to_ascii_lowercase()))
+                    .as_deref()
+                    .ok(),
+                Some(f),
+                "{f} should also be accessible by its usual lowercase name",
+            );
+            let name = f.split('/').next().unwrap();
+            assert!(fs::read_dir(&to)
+                .unwrap()
+                .any(|entry| entry.unwrap().file_name() == name));
+        } else {
+            assert!(!to.join(f).exists(), "{f}");
+        }
+        assert_eq!(fs::read_to_string(found.game.join(f)).unwrap(), f);
+    }
+    if !aliases {
+        assert_eq!(
+            fs::read_to_string(to.join("mods/other.jar")).unwrap(),
+            "other"
+        );
+    }
+    assert!(!to.join("Versions").exists());
+    assert!(!to.join("launcher_profiles.json").exists());
+    let _ = fs::remove_dir_all(&root);
+}
+
 fn source(game: &Path) -> Found {
     Found {
         launcher: OFFICIAL,

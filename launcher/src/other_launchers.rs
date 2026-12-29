@@ -621,7 +621,16 @@ pub fn copy_game(found: &Found, to: &Path) -> std::io::Result<()> {
         let name = name.to_string_lossy();
         let saves = named(&entry, "saves")?;
         let wanted = if found.shared {
-            saves || SHARED.contains(&name.as_ref())
+            let mut wanted = saves || SHARED.contains(&name.as_ref());
+            for shared in SHARED {
+                if wanted {
+                    break;
+                }
+                if shared != "saves" {
+                    wanted = named(&entry, shared)?;
+                }
+            }
+            wanted
         } else {
             !SKIPPED.contains(&name.as_ref())
         };
