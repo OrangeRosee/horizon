@@ -1,0 +1,4 @@
+# Prepared-resource tests of commands whose argument names nothing.
+# PACKAGE TEST TARGET daily REASON; exact logical libtest identities, sorted.
+horizon-client game::bossbars::bossbar_store_tests::a_selector_that_finds_nobody_clears_the_players_of_a_bossbar lib daily resources
+horizon-client game::functions::schedule_reload_tests::an_unknown_function_or_tag_is_not_scheduled lib daily resources

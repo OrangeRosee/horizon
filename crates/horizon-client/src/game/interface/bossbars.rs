@@ -433,11 +433,15 @@ impl Game<'_> {
                 Ok(0)
             }
             _ => {
-                // players [<targets>]: replace the set. No argument clears it.
-                let targets = if ctx.get("targets").is_some() {
-                    self.entities(ctx, "targets", true)?
-                } else {
-                    Vec::new()
+                // players [<targets>]: replace the set. No argument clears it, and so does
+                // one that finds nobody (`EntityArgument.getOptionalPlayers`).
+                let targets = match ctx.get("targets").cloned() {
+                    Some(Arg::Entity(selector)) => {
+                        let mut found = self.select(&selector);
+                        found.retain(|target| target.is_player());
+                        found
+                    }
+                    _ => Vec::new(),
                 };
                 let mut uuids = Vec::new();
                 let mut names = Vec::new();

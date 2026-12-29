@@ -1683,29 +1683,23 @@ impl Game<'_> {
             Some(Arg::Int(t)) => *t,
             _ => 0,
         };
+        // `FunctionArgument.getFunctionOrTag` comes first: an unknown function or tag is
+        // the error even with no ticks. A tag may be empty, and may hold macros.
+        let functions = self.functions_named(&name)?;
         if time == 0 {
             return Err(err("commands.schedule.same_tick", &[]));
         }
+        let tag = name.starts_with('#');
+        if !tag && functions.iter().any(Function::is_macro) {
+            return Err(err("commands.schedule.macro", &[]));
+        }
         let replace = !ctx.has("append");
         let tick_time = self.world.game_time + i64::from(time);
-        let schedule_id = match name.strip_prefix('#') {
-            // An unknown tag is empty, and scheduling it is allowed.
-            Some(_) => name.clone(),
-            None => {
-                let Some(f) = self.fns.store.functions.get(&name) else {
-                    return Err(err("arguments.function.unknown", &[&name]));
-                };
-                if f.is_macro() {
-                    return Err(err("commands.schedule.macro", &[]));
-                }
-                name.clone()
-            }
-        };
         if replace {
-            self.fns.schedule.remove(&schedule_id);
+            self.fns.schedule.remove(&name);
         }
-        self.fns.schedule.schedule(&schedule_id, tick_time);
-        let key = if name.starts_with('#') {
+        self.fns.schedule.schedule(&name, tick_time);
+        let key = if tag {
             "commands.schedule.created.tag"
         } else {
             "commands.schedule.created.function"
