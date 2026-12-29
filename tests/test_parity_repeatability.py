@@ -104,6 +104,44 @@ class ArtifactFileTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("tick 2", out.getvalue())
 
+    def test_single_row_jsonl_reports_first_differing_tick_and_field(self):
+        def row(tick, age):
+            return {"tick": tick, "dimension": "minecraft:overworld", "entities": [{"Age": age}]}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            left = self.write_jsonl(tmp, "run1.jsonl", [row(30, 20)])
+            for name, rows, expected in (
+                ("missing_tick", [row(30, 20), row(31, 20)],
+                 "first difference at tick 31 (minecraft:overworld), <present>:"),
+                ("changed_age", [row(30, 19)],
+                 "first difference at tick 30 (minecraft:overworld), entities[0].Age: run1=20 run2=19"),
+            ):
+                with self.subTest(case=name):
+                    right = self.write_jsonl(tmp, "run2.jsonl", rows)
+                    result = subprocess.run(
+                        [sys.executable, repeatability.__file__, "check", str(left), str(right), "--json"],
+                        capture_output=True, text=True, timeout=10,
+                    )
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertEqual(result.stderr, "")
+                    report = json.loads(result.stdout)
+                    self.assertFalse(report["identical"])
+                    self.assertIn(expected, report["first_difference"])
+
+    def test_single_row_jsonl_does_not_reclassify_json_documents(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, left_text, right_text, field in (
+                ("run.json", '{"tick": 30, "v": 20}', '{"tick": 30, "v": 19}', "v"),
+                ("pretty.jsonl", '{\n"tick": 30, "v": 20\n}', '{\n"tick": 30, "v": 19\n}', "v"),
+                ("metadata.jsonl", '{"v": 20}', '{"v": 19}', "v"),
+            ):
+                with self.subTest(name=name):
+                    left, right = Path(tmp) / ("a-" + name), Path(tmp) / ("b-" + name)
+                    left.write_text(left_text, encoding="utf-8")
+                    right.write_text(right_text, encoding="utf-8")
+                    self.assertEqual(repeatability.compare_artifacts(left, right),
+                                     (False, ("<document>", field, 20, 19)))
+
     def test_jsonl_keeps_unicode_separators_inside_nbt_strings(self):
         def rows(separator):
             return [{"tick": tick, "dimension": "minecraft:overworld",

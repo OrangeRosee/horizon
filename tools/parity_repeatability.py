@@ -186,6 +186,10 @@ def load_artifact(path):
         except json.JSONDecodeError:
             pass
         else:
+            # A one-row JSONL dump is also a valid JSON object. Preserve its tick
+            # identity without reinterpreting ordinary JSON documents.
+            if Path(path).suffix.lower() == ".jsonl" and "\n" not in stripped and _is_tick_dump([value]):
+                return checked([value])
             return checked(value)
     if stripped.startswith(("{", "[")):
         unsupported_number = False
