@@ -1125,6 +1125,8 @@ impl Game<'_> {
         // word modifier is `hasControlDownWithQuirk`.
         let ctrl = self.has_control_down_with_quirk();
         let shift = self.modifiers.shift_key();
+        // Ctrl+B types no b, though X11 sends it with the key.
+        let text = text.filter(|_| self.types_text());
         let Some(open) = self.dialogs.open.as_mut() else {
             return Ok(());
         };

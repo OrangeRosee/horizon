@@ -47,10 +47,19 @@ fn a_word_modifier_backspace_deletes_the_word_on_a_dialog_input() {
     if let Some(Some(Field::Line(edit))) = open.fields.get_mut(0) {
         edit.set_value("hello world");
     }
+    // Ctrl+B is no text, though X11 sends the b with the key.
+    game.dialog_key(KeyCode::KeyB, None, Some("b")).unwrap();
     game.dialog_key(KeyCode::Backspace, None, None).unwrap();
     let open = game.dialogs.open.as_mut().expect("the dialog stayed open");
     let Some(Some(Field::Line(edit))) = open.fields.first() else {
         panic!("the text field is gone");
     };
     assert_eq!(edit.value, "hello ");
+    game.physical_keys.clear();
+    game.dialog_key(KeyCode::KeyB, None, Some("b")).unwrap();
+    let open = game.dialogs.open.as_ref().expect("the dialog stayed open");
+    let Some(Some(Field::Line(edit))) = open.fields.first() else {
+        panic!("the text field is gone");
+    };
+    assert_eq!(edit.value, "hello b");
 }
