@@ -145,3 +145,37 @@ fn a_pending_event_survives_a_save_and_a_reload() {
     assert_eq!(fired(&game), 2);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// `FunctionArgument.getFunctionOrTag`: an unknown function or tag is an error before the
+/// time is looked at, and nothing is scheduled.
+#[test]
+#[ignore = "daily"]
+fn an_unknown_function_or_tag_is_not_scheduled() {
+    let mut resources = None;
+    let (mut game, dir) = schedule_game("unknown", &mut resources);
+    for (line, key) in [
+        (
+            "schedule function #hs:unknown 1t",
+            "arguments.function.tag.unknown",
+        ),
+        (
+            "schedule function #hs:unknown 0t",
+            "arguments.function.tag.unknown",
+        ),
+        (
+            "schedule function hs:unknown 0t",
+            "arguments.function.unknown",
+        ),
+        (
+            "schedule function hs:hello 0t",
+            "commands.schedule.same_tick",
+        ),
+    ] {
+        game.exec = ExecState::default();
+        let source = game.player_source();
+        let error = game.execute_line(line, source).unwrap_err();
+        assert_eq!(error.key, key, "{line}");
+        assert!(game.fns.schedule.is_empty(), "{line}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

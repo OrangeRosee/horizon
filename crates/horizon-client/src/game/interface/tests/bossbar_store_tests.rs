@@ -2,6 +2,7 @@
 //! `/bossbar set … name` compares components rather than their spelling:
 //! `CustomBossEvent.setValue`/`setMax` store the value and clamp only the
 //! derived progress, and `BossBarCommands.setName` uses `Component.equals`.
+//! `/bossbar set … players` takes a selector that finds nobody.
 use super::*;
 use crate::game::game_tests::tests::server_game;
 
@@ -73,4 +74,26 @@ fn bossbar_name_compares_components_not_their_spelling() {
     // A different component still renames the bar.
     let (ok, _) = run(&mut game, r#"bossbar set demo:bar name {"text":"Other"}"#);
     assert!(ok);
+}
+
+/// `EntityArgument.getOptionalPlayers`: a selector that finds nobody empties the bar's players,
+/// and once they are empty nothing changes.
+#[test]
+#[ignore = "daily"]
+fn a_selector_that_finds_nobody_clears_the_players_of_a_bossbar() {
+    let mut resources = None;
+    let mut game = game(&mut resources);
+    assert!(game.run_command("bossbar add demo:bar Demo"));
+    assert!(game.run_command("bossbar set demo:bar players @a"));
+    let (ok, said) = run(&mut game, "bossbar set demo:bar players @a[tag=nobody]");
+    assert!(ok, "{said:?}");
+    assert_eq!(said, ["Custom bossbar [Demo] no longer has any players"]);
+    let players = |game: &Game<'_>| game.bosses.bars.get("demo:bar").unwrap().players.len();
+    assert_eq!(players(&game), 0);
+    let (ok, said) = run(&mut game, "bossbar set demo:bar players @a[tag=nobody]");
+    assert!(!ok);
+    assert_eq!(
+        said,
+        ["Nothing changed. Those players are already on the bossbar with nobody to add or remove"]
+    );
 }
