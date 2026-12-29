@@ -10954,7 +10954,7 @@ impl Game<'_> {
         move |a, at, out| {
             let start = out.len();
             let outline = (a.id != 0)
-                .then(|| self.thing_outline(a.id, a.kind.id()))
+                .then(|| self.thing_outline(a.id, a.entity_type()))
                 .flatten();
             draw(a, at, out);
             if let Some(rgb) = outline {

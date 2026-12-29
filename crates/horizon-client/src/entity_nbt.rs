@@ -3580,13 +3580,7 @@ pub fn arrow_to_nbt(
         return None;
     };
     let base = Base {
-        id: if let Some(t) = a.content_type {
-            t.id
-        } else if a.is_spectral_type() {
-            "minecraft:spectral_arrow"
-        } else {
-            "minecraft:arrow"
-        },
+        id: a.entity_type(),
         uuid,
         position: p.position,
         motion: p.velocity,

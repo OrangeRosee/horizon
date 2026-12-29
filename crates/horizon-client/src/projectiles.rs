@@ -1687,7 +1687,10 @@ impl Projectile {
             return true;
         }
         let spectral = self.is_spectral_arrow();
-        let stack = stack.unwrap_or_else(|| crate::items::ItemStack::new(self.entity_type(), 1));
+        let own = self.content_arrow_type().map(|t| t.item);
+        let stack = stack.unwrap_or_else(|| {
+            crate::items::ItemStack::new(own.unwrap_or_else(|| self.entity_type()), 1)
+        });
         if let ProjectileKind::Arrow { effect: held, .. } = &mut self.kind {
             *held = effect(&stack);
         }

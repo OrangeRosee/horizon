@@ -429,6 +429,16 @@ impl ArrowState {
     pub fn is_spectral_type(&self) -> bool {
         self.spectral || &*self.pickup_item.item == "minecraft:spectral_arrow"
     }
+    /// The arrow's entity type id.
+    pub fn entity_type(&self) -> &'static str {
+        if let Some(t) = self.content_type {
+            t.id
+        } else if self.is_spectral_type() {
+            "minecraft:spectral_arrow"
+        } else {
+            "minecraft:arrow"
+        }
+    }
     /// `SpectralArrow.readAdditionalSaveData`: the glow `Duration` of the
     /// compound being loaded, 200 when it has none. `getIntOr` is
     /// `NumericTag.intValue`, so a float or double one floors.
@@ -1455,7 +1465,10 @@ impl Ticker<'_, '_, '_, '_> {
                     pos,
                     location,
                     weapon,
-                    projectile: self.p.kind.id(),
+                    projectile: match self.p.kind {
+                        ProjectileKind::Arrow { .. } => self.st.entity_type(),
+                        _ => self.p.kind.id(),
+                    },
                     owner: self.p.owner,
                     guest: self.p.guest,
                 });
