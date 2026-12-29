@@ -459,6 +459,7 @@ fn a_pack_add_preserves_permissions_under_a_restrictive_umask() {
     fs::create_dir(home.path().join("resourcepacks")).unwrap();
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
+            "--include-ignored",
             "--exact",
             "packs::tests::a_pack_add_preserves_permissions_under_a_restrictive_umask",
         ])
