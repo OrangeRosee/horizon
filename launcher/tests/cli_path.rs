@@ -55,11 +55,9 @@ fn the_command_line_tool_is_linked_and_on_the_path_once() {
 
     cli_path(home, "/bin/zsh", Some(&home.join("config")), &["--remove"]);
     assert!(link.symlink_metadata().is_err());
-    assert!(
-        !std::fs::read_to_string(&profile)
-            .unwrap()
-            .contains("Horizon")
-    );
+    assert!(!std::fs::read_to_string(&profile)
+        .unwrap()
+        .contains("Horizon"));
 }
 
 #[test]
@@ -122,16 +120,12 @@ fn fish_falls_back_to_home_config_when_xdg_is_unset_empty_or_relative() {
         let home = dir.path();
         let profile = home.join(".config/fish/conf.d/horizon.fish");
         cli_path(home, "/bin/fish", config, &[]);
-        assert!(
-            std::fs::read_to_string(&profile)
-                .unwrap()
-                .ends_with("# Horizon command line tool\n")
-        );
-        assert!(
-            !home
-                .join("relative config/fish/conf.d/horizon.fish")
-                .exists()
-        );
+        assert!(std::fs::read_to_string(&profile)
+            .unwrap()
+            .ends_with("# Horizon command line tool\n"));
+        assert!(!home
+            .join("relative config/fish/conf.d/horizon.fish")
+            .exists());
         cli_path(home, "/bin/fish", config, &["--remove"]);
         assert_eq!(std::fs::read(&profile).unwrap(), b"");
     }
