@@ -150,6 +150,14 @@ pub fn add(world: &Path, file: &Path) -> Result<DataPack, String> {
         .file_stem()
         .unwrap_or(name)
         .to_string_lossy();
+    // The game only discovers archives ending in lowercase .zip. Normalize
+    // just the new copy's suffix, keeping the source and its stem unchanged.
+    let first = match name.to_str() {
+        Some(name) if name.to_ascii_lowercase().ends_with(".zip") => {
+            dir.join(format!("{}.zip", &name[..name.len() - 4]))
+        }
+        _ => dir.join(name),
+    };
     let lock = worlds::try_lock_world(world)?;
     // A pack of the same name removed while it was disabled would stay off. `forget` can't change
     // that while the game has the world open, so such a name isn't free then.
@@ -160,10 +168,12 @@ pub fn add(world: &Path, file: &Path) -> Result<DataPack, String> {
     let id = |pack: &Path| format!("file/{}", pack.file_name().unwrap().to_string_lossy());
     let target = (1..)
         .map(|n| match n {
-            1 => dir.join(name),
+            1 => first.clone(),
             n => dir.join(format!("{stem} ({n}).zip")),
         })
-        .find(|p| !p.exists() && !off.contains(&id(p)))
+        // A dangling link also occupies a name; copying through it could
+        // write to its target instead of the new pack.
+        .find(|p| !p.exists() && !p.is_symlink() && !off.contains(&id(p)))
         .unwrap();
     fs::copy(file, &target).map_err(|e| format!("Could not copy {}: {e}", file.display()))?;
     let file_name = target.file_name().unwrap().to_string_lossy().into_owned();

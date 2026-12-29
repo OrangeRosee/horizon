@@ -109,6 +109,118 @@ fn lists_adds_and_removes_as_the_game_reads_them() {
     fs::remove_dir_all(&root).unwrap();
 }
 
+#[test]
+fn a_new_zip_pack_uses_the_games_lowercase_extension() {
+    let root = scratch("zip-suffix");
+    let world = root.join("saves/My World");
+    let existing = world.join("datapacks/Legacy.ZIP");
+    zip_file(
+        &existing,
+        &[
+            ("pack.mcmeta", META),
+            ("data/t/function/legacy.mcfunction", "say old"),
+        ],
+    );
+    let existing_bytes = fs::read(&existing).unwrap();
+    let folder = world.join("datapacks/Folder.zip");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("pack.mcmeta"), META).unwrap();
+    fs::write(
+        world.join("datapacks.json"),
+        r#"{"enabled":[],"disabled":["file/Trades.zip","file/Legacy.ZIP","file/Folder.zip"]}"#,
+    )
+    .unwrap();
+
+    for (name, expected) in [
+        ("Trades.ZIP", "Trades.zip"),
+        ("Mixed.ZiP", "Mixed.zip"),
+        ("Keep.zip", "Keep.zip"),
+        ("Торговля.Zip", "Торговля.zip"),
+        (".ZIP", ".zip"),
+        ("Folder.ZIP", "Folder (2).zip"),
+    ] {
+        let zip = root.join("drops").join(name);
+        zip_file(
+            &zip,
+            &[
+                ("pack.mcmeta", META),
+                ("data/t/function/new.mcfunction", "say new"),
+            ],
+        );
+        let bytes = fs::read(&zip).unwrap();
+        let added = add(&world, &zip).unwrap();
+        assert_eq!((added.file.as_str(), added.enabled), (expected, true));
+        assert_eq!(fs::read(&added.path).unwrap(), bytes);
+        assert_eq!(fs::read(&zip).unwrap(), bytes);
+    }
+    let second = add(&world, &root.join("drops/Trades.ZIP")).unwrap();
+    assert_eq!(
+        (second.file.as_str(), second.enabled),
+        ("Trades (2).zip", true)
+    );
+    assert_eq!(fs::read(&existing).unwrap(), existing_bytes);
+    assert_eq!(
+        fs::read_to_string(folder.join("pack.mcmeta")).unwrap(),
+        META
+    );
+    let listed = list(&world);
+    for name in ["Legacy.ZIP", "Folder.zip"] {
+        assert!(listed.iter().any(|pack| pack.file == name && !pack.enabled));
+    }
+    let disabled = json_disabled(&world).unwrap();
+    assert_eq!(disabled, ["file/Legacy.ZIP", "file/Folder.zip"]);
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_zip_suffix_normalized_in_an_open_world_does_not_reuse_a_disabled_name() {
+    let root = scratch("zip-suffix-open");
+    let world = root.join("saves/My World");
+    fs::create_dir_all(&world).unwrap();
+    let saved = r#"{"enabled":[],"disabled":["file/Gone.zip"]}"#;
+    fs::write(world.join("datapacks.json"), saved).unwrap();
+    let zip = root.join("Gone.ZIP");
+    zip_file(&zip, &[("pack.mcmeta", META), ("data/g/tags/x.json", "{}")]);
+    let open = worlds::lock_world(&world).unwrap();
+    let added = add(&world, &zip).unwrap();
+    drop(open);
+    assert_eq!((added.file.as_str(), added.enabled), ("Gone (2).zip", true));
+    assert_eq!(
+        fs::read_to_string(world.join("datapacks.json")).unwrap(),
+        saved
+    );
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_normalized_zip_name_does_not_copy_through_a_dangling_link() {
+    let root = scratch("zip-suffix-link");
+    let world = root.join("saves/My World");
+    let dir = world.join("datapacks");
+    fs::create_dir_all(&dir).unwrap();
+    let target = root.join("missing");
+    let link = dir.join("Link.zip");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let zip = root.join("Link.ZIP");
+    zip_file(
+        &zip,
+        &[
+            ("pack.mcmeta", META),
+            ("data/t/function/hello.mcfunction", "say hi"),
+        ],
+    );
+    let bytes = fs::read(&zip).unwrap();
+
+    let added = add(&world, &zip).unwrap();
+    assert_eq!((added.file.as_str(), added.enabled), ("Link (2).zip", true));
+    assert_eq!(fs::read_link(&link).unwrap(), target);
+    assert!(!target.exists());
+    assert_eq!(fs::read(&zip).unwrap(), bytes);
+    assert_eq!(fs::read(&added.path).unwrap(), bytes);
+    fs::remove_dir_all(&root).unwrap();
+}
+
 /// The game keeps the lists of a world it has open, so a name they have turned off stays off.
 #[test]
 fn a_pack_added_to_an_open_world_takes_no_name_that_is_off() {
