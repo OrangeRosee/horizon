@@ -5,6 +5,7 @@ on:
     branches: [pack-tests-build]
 permissions:
   contents: read
+  actions: read
 jobs:
   build:
     if: github.repository == 'OrangeRosee/horizon'
@@ -15,9 +16,7 @@ jobs:
       matrix:
         include:
           - { name: game, before: "", cargo: "build --locked -p horizon-game --bin horizon-client --no-default-features --features audio,horizon-extras" }
-          - { name: game-before, before: all, cargo: "build --locked -p horizon-game --bin horizon-client --no-default-features --features audio,horizon-extras" }
           - { name: client-tests, before: "", cargo: "test --locked -p horizon-client --lib --no-run" }
-          - { name: client-tests-before, before: code, cargo: "test --locked -p horizon-client --lib --no-run" }
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -67,6 +66,13 @@ jobs:
         with:
           path: out
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: out
+          merge-multiple: true
+          pattern: pack-*-before
+          run-id: 52537664799
+          github-token: ${{ github.token }}
       - run: sha256sum out/*.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
