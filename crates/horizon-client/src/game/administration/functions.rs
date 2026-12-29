@@ -1374,11 +1374,7 @@ impl Game<'_> {
         self.exec.held_stores = held;
         self.exec.stores_elsewhere = elsewhere;
         self.exec.functions.pop();
-        Ok(match returned {
-            None => Outcome::NoReturn,
-            Some(Some(v)) => Outcome::Value(v),
-            Some(None) => Outcome::Fail,
-        })
+        Ok(returned.unwrap_or(Outcome::NoReturn))
     }
     /// `MacroFunction.MacroEntry.instantiate`: a `$` line is parsed only after
     /// substitution, at the function compilation permission
@@ -1586,6 +1582,11 @@ impl Game<'_> {
                         &[Text::literal(f.id.clone()), Text::literal("0")],
                     ));
                 }
+            }
+            // `queueFunctionsAsReturn`: under `return run` a `return` also ends the
+            // frame that holds the tag's other functions.
+            if any && self.exec.returning {
+                break;
             }
         }
         self.exec.callback = Some(if failed && sum == 0 {

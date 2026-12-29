@@ -1,6 +1,7 @@
 //! `/execute` (ExecuteCommand): walk the parsed redirect chain, forking and
 //! filtering command sources, then run the final command once per source,
 //! reporting each result to the `store` callbacks of its source.
+use super::super::functions::Outcome;
 use super::{Arg, Context, Dim, Game, R, Target, data::DataRef, err, wrap_degrees};
 use horizon_client::{command::CommandError, nbt_path::NbtPath, text::Text};
 use horizon_core::geometry::trig;
@@ -99,8 +100,14 @@ pub(in crate::game) struct ExecState {
     /// the default, `Some(None)` for nothing (a function that did not
     /// `return`), `Some(Some((success, result)))` for an explicit value.
     pub callback: Option<Option<(bool, i32)>>,
-    /// The innermost function frame's `return`.
-    pub returned: Option<Option<i32>>,
+    /// The innermost function frame's `return` (`Frame.discard`): what it tells the frame's
+    /// caller, `NoReturn` for a `return run` that ended before its command could say.
+    pub(in crate::game::administration) returned: Option<Outcome>,
+    /// `ChainModifiers.isReturn`: the chain running is a `return run`'s, so its command's
+    /// result is also the frame's.
+    pub returning: bool,
+    /// Whether a source of a `return run`'s chain got as far as its command.
+    reached: bool,
     /// Function IDs in execution order, with the active frame last.
     pub functions: Vec<String>,
     pub prepared_function: Option<super::super::functions::PreparedFunctionCall>,
@@ -535,9 +542,12 @@ impl Game<'_> {
         let ctx = ctx.clone();
         let input = (ctx.command == Some("native_mod_command")).then_some(parse.input);
         let saved = std::mem::replace(&mut self.exec.native_command_input, input);
+        // A function's line is no part of the `return run` that called the function.
+        let returning = std::mem::take(&mut self.exec.returning);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.with_source(source, |g| g.run_parsed_chain(&parse.context, &ctx))
         }));
+        self.exec.returning = returning;
         self.exec.native_command_input = saved;
         result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     }
@@ -565,11 +575,13 @@ impl Game<'_> {
         // alone (region_scatter.rs).
         if let Some(home) = self.command_home(root, ctx)? {
             self.route_out(home, root, ctx);
+            self.return_to_frame(Outcome::Value(0));
             return Ok(0);
         }
         // A selector that picks a few among every game's entities, or a test that counts them, waits for every
         // game's candidates; the command runs once they are in (region_scatter.rs).
         if self.ask_picks(root, ctx) {
+            self.return_to_frame(Outcome::Value(0));
             return Ok(0);
         }
         // A command that works on targets other regions hold is sent to them as well, and runs here for
@@ -592,6 +604,10 @@ impl Game<'_> {
                     self.store_across(held, sent);
                 }
                 self.exec.in_scatter = false;
+                // The other games may hold the sources this one lacks.
+                if result.is_ok() && !matches!(self.exec.returned, Some(Outcome::Value(_))) {
+                    self.return_to_frame(Outcome::Value(0));
+                }
                 result
             }
         };
@@ -643,6 +659,19 @@ impl Game<'_> {
         };
         if let Some((success, value)) = outcome {
             self.deliver(store, success, value);
+        }
+        if self.exec.returning {
+            self.exec.reached = true;
+            self.exec.returned = match (outcome, &result) {
+                // An error of `/function` itself is told to its source alone
+                // (`CustomCommandExecutor.WithErrorHandling`), and the next source runs.
+                (_, Err(_)) if id == "function" => None,
+                (Some((true, value)), _) => Some(Outcome::Value(value)),
+                (Some((false, _)), _) => Some(Outcome::Fail),
+                // None of the functions returned: `FallthroughTask`.
+                (None, Ok(_)) => Some(Outcome::Fail),
+                (None, Err(_)) => None,
+            };
         }
         result
     }
@@ -849,6 +878,8 @@ impl Game<'_> {
                             Err(e) if many => self.command_failure(e.message),
                             Err(e) => failure = Some(e),
                         }
+                        // A `return` ends its frame, and `return run` takes the
+                        // result of the first source (`sources.get(0)`).
                         if self.exec.returned.is_some() {
                             break;
                         }
@@ -868,6 +899,7 @@ impl Game<'_> {
                         && let Some(home) = self.with_source(s, |g| g.test_home(c))?
                     {
                         self.with_source(s, |g| g.route_test_out(home, c));
+                        self.return_to_frame(Outcome::Value(0));
                         return Ok(0);
                     }
                     if c.child.is_none() {
@@ -886,6 +918,7 @@ impl Game<'_> {
                             Err(e) => return Err(e),
                         };
                         if kept.len() + usize::from(keep) >= fork_limit {
+                            self.return_to_frame(Outcome::NoReturn);
                             return fork_limit_reached(forked, fork_limit);
                         }
                         if keep {
@@ -909,8 +942,15 @@ impl Game<'_> {
                     };
                     let mut next = Vec::new();
                     for s in sources {
-                        let new = self.with_source(s, |g| g.modify(word, c, s))?;
+                        // `ContextChain.runModifier`: in a fork, a source whose
+                        // modifier fails is dropped and the others go on.
+                        let new = match self.with_source(s, |g| g.modify(word, c, s)) {
+                            Ok(new) => new,
+                            Err(e) if forked && !e.unexpected => continue,
+                            Err(e) => return Err(e),
+                        };
                         if next.len() + new.len() >= fork_limit {
+                            self.return_to_frame(Outcome::NoReturn);
                             return fork_limit_reached(forked, fork_limit);
                         }
                         next.extend(new);
@@ -942,11 +982,16 @@ impl Game<'_> {
         let mut total = 0;
         let mut failure: Option<CommandError> = None;
         for s in sources {
+            // `return run` takes the result of the first source.
+            if self.exec.returning && self.exec.returned.is_some() {
+                break;
+            }
             self.exec.callback = None;
             let (keep, count) = match self.with_source(s, |g| g.condition(c, want)) {
                 Ok(v) => v,
                 Err(e) => {
                     self.deliver(s.store, false, 0);
+                    self.return_to_frame(Outcome::Fail);
                     if !forked {
                         if many {
                             self.command_failure(e.message);
@@ -969,9 +1014,11 @@ impl Game<'_> {
                 };
                 self.with_source(s, |g| g.feedback(message));
                 self.deliver(s.store, true, n);
+                self.return_to_frame(Outcome::Value(n));
                 total += n;
             } else {
                 self.deliver(s.store, false, 0);
+                self.return_to_frame(Outcome::Fail);
                 let e = if !want && numeric {
                     err("commands.execute.conditional.fail_count", &[&count])
                 } else {
@@ -991,28 +1038,44 @@ impl Game<'_> {
             None => Ok(total),
         }
     }
-    /// `return run <command>`: run it and return its result from the frame.
+    /// `return run <command>` (`ReturnFromCommandCustomModifier`): the frame ends here, and the
+    /// command's result goes to it as well as to the command's own callbacks.
     fn run_return_run(&mut self, root: &Context) -> R<i32> {
         let Some(command) = root.child.as_deref() else {
             return Err(err("command.unknown.command", &[]));
         };
         let last = command.last_child();
+        self.exec.returned = None;
+        let returning = std::mem::replace(&mut self.exec.returning, true);
+        let outer = std::mem::replace(&mut self.exec.reached, false);
         let result = self.run_chain(command, last);
-        // The command's own callbacks do not fire; the function frame gets
-        // its result instead.
-        match result {
-            Ok(v) => self.finish_return(Some(v)),
-            Err(e) => {
-                self.finish_return(None);
-                self.command_failure(e.message);
-            }
+        self.exec.returning = returning;
+        let reached = std::mem::replace(&mut self.exec.reached, outer);
+        if self.exec.returned.is_none() {
+            // No source was left for the command (`FallthroughTask`), or an error
+            // ended the chain with nothing told to the frame.
+            let nobody = result.is_ok() && !reached;
+            self.exec.returned = Some(if nobody {
+                Outcome::Fail
+            } else {
+                Outcome::NoReturn
+            });
+        }
+        if let Err(e) = result {
+            self.command_failure(e.message);
         }
         self.exec.callback = Some(None);
         Ok(0)
     }
+    /// In a `return run`'s chain, ends the frame with `outcome`.
+    fn return_to_frame(&mut self, outcome: Outcome) {
+        if self.exec.returning {
+            self.exec.returned = Some(outcome);
+        }
+    }
     /// `Frame.returnSuccess`/`returnFailure` then `discard`.
     pub(in crate::game) fn finish_return(&mut self, value: Option<i32>) {
-        self.exec.returned = Some(value);
+        self.exec.returned = Some(value.map_or(Outcome::Fail, Outcome::Value));
     }
 
     /// The sources one modifier produces from `s`.
