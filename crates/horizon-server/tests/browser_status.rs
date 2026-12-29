@@ -86,7 +86,10 @@ impl Browser {
     fn query(&self, command: &str) -> Value {
         self.with_socket(|socket| {
             socket.send(Message::text(command.to_owned())).unwrap();
-            serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap()
+            let reply = serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+            // Hanging up before the gateway's Close breaks the pipe it still writes to.
+            assert!(matches!(socket.read().unwrap(), Message::Close(_)));
+            reply
         })
     }
 }
