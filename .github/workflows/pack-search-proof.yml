@@ -1,0 +1,63 @@
+name: Check pack and mod search keys
+on:
+  push:
+    branches: [pack-search-keyboard-proof]
+permissions:
+  contents: read
+jobs:
+  input:
+    if: github.repository == 'OrangeRosee/horizon'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [before, first, after]
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      HORIZON_TELEMETRY_URL: "off"
+      HORIZON_NO_SCCACHE: "1"
+      HORIZON_NO_AUDIO: "1"
+      HOSTED: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - name: Install Rust and virtual X11 input
+        run: |
+          tools/ci/install_rust.sh libasound2-dev libudev-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-xcb-dev libfontconfig-dev libvulkan-dev xvfb xauth xdotool x11-xkb-utils xkb-data libxtst6
+          rustup default stable
+          printf '[profile.dev.package.horizon-mod-api-gen]\nopt-level = 1\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+      - name: Build the tests
+        run: |
+          set -euo pipefail
+          git diff --exit-code e14387231b8192d1d5a4e752d7a7dc4794d4cdcd HEAD -- crates
+          render=crates/horizon-client-render/src
+          if [[ ${{ matrix.version }} == before ]]; then
+            git checkout d46e9fd29e1 -- $render
+          elif [[ ${{ matrix.version }} == first ]]; then
+            git checkout f090e075553 -- $render
+          fi
+          # The probe reads the boxes and presses Add: only their visibility changes.
+          sed -i -E 's/^    (pub\(crate\) )?search: TextField,/    pub(crate) search: TextField,/; s/^    browser_search: TextField,/    pub(crate) browser_search: TextField,/; s/^    fn add_button/    pub(crate) fn add_button/' $render/pack_screen.rs $render/mods_screen.rs
+          git diff --stat
+          cat work/tools/pack_search_probe.rs >> $render/options_ui.rs
+          cargo test -p horizon-client-render --locked --lib --no-run --message-format=json \
+            | jq -r 'select(.executable != null) | .executable' | tail -1 > "$RUNNER_TEMP/program"
+          cat "$RUNNER_TEMP/program"
+      - name: Real keys
+        run: |
+          export TEST_PROGRAM=$(cat "$RUNNER_TEMP/program")
+          xvfb-run -a -s '-screen 0 800x600x24 -noreset' bash work/tools/pack_search_keys.sh
+      - name: The pack and mod screen tests
+        if: always() && matrix.version == 'after'
+        run: |
+          program=$(cat "$RUNNER_TEMP/program")
+          cd crates/horizon-client-render
+          "$program" pack_screen:: mods_screen:: options_ui:: --skip x11_pack_search_keys
+          # The provider slot seals on its first read, so this one needs a process of its own.
+          "$program" --exact --include-ignored pack_screen::click_sound_tests::the_browsers_search_button_submits_what_was_typed
