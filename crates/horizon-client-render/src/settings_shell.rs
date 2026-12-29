@@ -1799,6 +1799,7 @@ pub(crate) trait Hosted {
         key: winit::keyboard::KeyCode,
         text: Option<&str>,
         shift: bool,
+        ctrl: bool,
         size: (f32, f32),
     ) -> Vec<Output>;
     /// Whether the search field takes the keys.
@@ -3056,6 +3057,7 @@ impl<S: Screen + Default> Hosted for Shell<S> {
         key: winit::keyboard::KeyCode,
         text: Option<&str>,
         shift: bool,
+        ctrl: bool,
         size: (f32, f32),
     ) -> Vec<Output> {
         use winit::keyboard::KeyCode as K;
@@ -3073,7 +3075,7 @@ impl<S: Screen + Default> Hosted for Shell<S> {
         }
         if self.typing() && !matches!(key, K::Tab | K::ArrowDown | K::Enter | K::NumpadEnter) {
             let before = self.search.value.clone();
-            if !self.search.key(key, false, shift)
+            if !self.search.key(key, ctrl, shift)
                 && let Some(t) = text
             {
                 let typed: String = t.chars().filter(|c| !c.is_control()).collect();

@@ -1817,7 +1817,7 @@ impl Game<'_> {
                     .unwrap_or("");
                 let page = &mut self.ui.options.split_profiles;
                 if text == "\\b" {
-                    page.key(winit::keyboard::KeyCode::Backspace, None);
+                    page.key(winit::keyboard::KeyCode::Backspace, None, false, false);
                 } else {
                     page.type_text(text);
                 }

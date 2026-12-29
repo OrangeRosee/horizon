@@ -159,7 +159,7 @@ fn hdr_auto_can_be_selected_before_querying_and_brightness_waits_for_output() {
     let short = (427.0, 240.0);
     let mut at_hdr = Ui::default();
     at_hdr.show(Page::Hdr);
-    at_hdr.key(&mut s, K::ArrowDown, None, false, short);
+    at_hdr.key(&mut s, K::ArrowDown, None, false, false, short);
     assert_eq!(at_hdr.focused_row(), Some(Item::Horizon(H::Hdr)));
     let hdr = row(&mut ui, &s, Item::Horizon(H::Hdr));
     assert_eq!(press(&mut ui, &mut s, at(hdr)), [CLICK, CHANGED]);

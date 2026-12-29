@@ -76,6 +76,19 @@ fn a_word_modifier_backspace_deletes_the_word_on_the_creative_search() {
     assert_eq!(game.creative_screen.search.value, "hello ");
 }
 
+/// A book or a sign gets no character for Ctrl+Q, though X11 sends the key's text, as vanilla's
+/// `charTyped` is not called for it.
+#[test]
+fn a_shortcut_types_no_letter_in_the_open_editor() {
+    let mut resources = None;
+    let Some(mut game) = search_game(&mut resources) else {
+        return;
+    };
+    assert_eq!(game.editor_key_text(Some("q")).as_deref(), Some("q"));
+    hold_edit_modifier(&mut game);
+    assert_eq!(game.editor_key_text(Some("q")), None);
+}
+
 /// The title screens' fields are `EditBox`es: the in-game title dispatch
 /// (after a disconnect back to the title) word-deletes with a physically
 /// held edit modifier, where plain Ctrl would delete one character.

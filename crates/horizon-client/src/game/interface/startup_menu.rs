@@ -381,6 +381,16 @@ impl StartupMenu {
         }
     }
 
+    /// Whether the held keys let a key's text through to the focused field, as `Game::types_text`.
+    fn types_text(&self) -> bool {
+        let held = |keys: [KeyCode; 2]| keys.iter().any(|k| self.physical_keys.contains(k));
+        clipboard::types_text(
+            self.has_control_down_with_quirk(),
+            self.modifiers.alt_key() || held([KeyCode::AltLeft, KeyCode::AltRight]),
+            clipboard::ALTGR_IS_CTRL_ALT,
+        )
+    }
+
     /// `Screen.keyPressed` on the title screens: the action a key starts (Enter confirms, see `confirm_key` in title.rs).
     fn title_key(&mut self, event: &KeyEvent, viewport: (f32, f32)) -> Action {
         let shortcut = self.shortcut(event);
@@ -408,6 +418,7 @@ impl StartupMenu {
             return Action::None;
         }
         let edit_ctrl = self.has_control_down_with_quirk();
+        let text = text.filter(|_| self.types_text());
         let Some(title) = &mut self.title else {
             return Action::None;
         };
@@ -2500,6 +2511,11 @@ mod quirk_tests {
             title: Some(title),
             ..Default::default()
         };
+        let types = |menu: &mut StartupMenu, key, text| {
+            let key = winit::keyboard::PhysicalKey::Code(key);
+            menu.title_key_code(key, Some(text), None, (480.0, 262.0));
+        };
+        types(&mut menu, KeyCode::KeyS, "s");
         // Only the platform edit modifier (Cmd on macOS, Control
         // elsewhere), so an inverted platform choice fails this test.
         if cfg!(target_os = "macos") {
@@ -2507,6 +2523,9 @@ mod quirk_tests {
         } else {
             menu.physical_keys.insert(KeyCode::ControlLeft);
         }
+        // Ctrl+B types no b: vanilla gets no character for it.
+        types(&mut menu, KeyCode::KeyB, "b");
+        assert_eq!(menu.title.as_ref().unwrap().search_text(), "hello worlds");
         menu.title_key_code(
             winit::keyboard::PhysicalKey::Code(KeyCode::Backspace),
             None,

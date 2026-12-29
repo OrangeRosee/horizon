@@ -456,13 +456,19 @@ impl NameEntry {
     }
 
     /// A key: Enter is Done, Escape is Cancel, the rest the field's.
-    pub(crate) fn key(&mut self, key: winit::keyboard::KeyCode, text: Option<&str>) -> Named {
+    pub(crate) fn key(
+        &mut self,
+        key: winit::keyboard::KeyCode,
+        text: Option<&str>,
+        shift: bool,
+        ctrl: bool,
+    ) -> Named {
         use winit::keyboard::KeyCode as K;
         match key {
             K::Escape => return Named::Back,
             K::Enter | K::NumpadEnter => return Named::Done,
             _ if self.field.focused => {
-                if !self.field.key(key, false, false)
+                if !self.field.key(key, ctrl, shift)
                     && let Some(t) = text
                 {
                     let typed: String = t.chars().filter(|c| !c.is_control()).collect();
@@ -571,7 +577,7 @@ mod tests {
         );
         // Right on the focused row steps it.
         shell.set_focus(Some(shell::Target::Row(RadialRow::Slot(0, 2))));
-        shell.key(&mut s, K::ArrowRight, None, false, SIZE);
+        shell.key(&mut s, K::ArrowRight, None, false, false, SIZE);
         let stepped = step(before.page(0).slot(2), false);
         assert_eq!(*s.controller.radial.page(0).slot(2), stepped);
     }
@@ -633,7 +639,7 @@ mod tests {
         let mut shell = Shell::<RadialScreen>::default();
         let before = s.controller.radial.page(0).clone();
         shell.set_focus(Some(shell::Target::Row(RadialRow::Slot(0, 0))));
-        let outputs = shell.key(&mut s, K::ArrowRight, None, false, SIZE);
+        let outputs = shell.key(&mut s, K::ArrowRight, None, false, false, SIZE);
         assert!(outputs.contains(&Output::Event(Event::Changed)));
         let after = s.controller.radial.page(0);
         assert_eq!(*after.slot(0), step(before.slot(0), false));
@@ -700,12 +706,15 @@ mod tests {
         assert_eq!(outputs, vec![Output::Push(Page::ControllerRadialName)]);
         let entry = screen.naming.as_mut().unwrap();
         // Done with the name as it was: a default page keeps following the language.
-        assert_eq!(entry.key(K::Enter, None), Named::Done);
+        assert_eq!(entry.key(K::Enter, None, false, false), Named::Done);
         assert!(!entry.apply(&mut s.controller.radial));
         assert_eq!(s.controller.radial.page(0).name, general);
         entry.type_text("!");
-        assert_eq!(entry.key(K::Escape, None), Named::Back);
-        entry.field.set_value("Mine");
+        assert_eq!(entry.key(K::Escape, None, false, false), Named::Back);
+        entry.field.set_value("Mine too");
+        entry.key(K::Backspace, None, false, true);
+        assert_eq!(entry.field.value, "Mine ", "a word at a time with Ctrl");
+        entry.key(K::ArrowLeft, None, true, false);
         entry.type_text("!");
         assert!(entry.apply(&mut s.controller.radial));
         assert_eq!(

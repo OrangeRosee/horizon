@@ -505,7 +505,13 @@ impl SplitProfiles {
 
     /// A key: true when the page took it. On New Profile Escape goes back to the list and Enter
     /// creates; on the list Escape is the options screen's (it closes the page) and counts as Cancel.
-    pub fn key(&mut self, key: winit::keyboard::KeyCode, text: Option<&str>) -> bool {
+    pub fn key(
+        &mut self,
+        key: winit::keyboard::KeyCode,
+        text: Option<&str>,
+        shift: bool,
+        ctrl: bool,
+    ) -> bool {
         use winit::keyboard::KeyCode as K;
         if self.forgetting.is_some() {
             if key == K::Escape {
@@ -524,7 +530,7 @@ impl SplitProfiles {
             K::Escape => self.new = None,
             K::Enter | K::NumpadEnter => self.create(),
             _ if field.focused => {
-                if !field.key(key, false, false)
+                if !field.key(key, ctrl, shift)
                     && let Some(t) = text
                 {
                     let typed: String = t.chars().filter(|c| !c.is_control()).collect();
@@ -633,6 +639,23 @@ mod tests {
         // Player4 forgotten: the game fills the list again with four names.
         p.names.pop();
         assert!(p.buttons(427.0, 240.0).iter().any(|b| b.1 == "Player3"));
+    }
+
+    #[test]
+    fn a_new_name_is_edited_a_word_at_a_time_and_selected_with_shift() {
+        use winit::keyboard::KeyCode as K;
+        let mut field = ui::EditBox::new(0.0, 0.0, 200.0, 20.0);
+        field.focused = true;
+        field.set_value("Big Alex");
+        let mut p = SplitProfiles {
+            new: Some(field),
+            ..Default::default()
+        };
+        p.key(K::Backspace, None, false, true);
+        assert_eq!(p.new.as_ref().unwrap().value, "Big ");
+        p.key(K::ArrowLeft, None, true, false);
+        p.key(K::KeyS, Some("s"), false, false);
+        assert_eq!(p.new.as_ref().unwrap().value, "Bigs");
     }
 
     #[test]
@@ -750,15 +773,15 @@ mod tests {
         let create = |p: &SplitProfiles| p.buttons(427.0, 240.0)[0].2;
         p.type_text("bea");
         assert!(!create(&p), "on the list already, whatever the case");
-        p.key(winit::keyboard::KeyCode::Backspace, None);
+        p.key(winit::keyboard::KeyCode::Backspace, None, false, false);
         p.type_text("x");
         assert!(create(&p));
-        p.key(winit::keyboard::KeyCode::Enter, None);
+        p.key(winit::keyboard::KeyCode::Enter, None, false, false);
         assert_eq!(p.take_choice(), Some(Some("bex".into())));
         // Escape on New Profile goes back to the list, not out of the page.
         press(&mut p, &atlas, "New Profile...");
-        assert!(p.key(winit::keyboard::KeyCode::Escape, None));
-        assert!(!p.key(winit::keyboard::KeyCode::Escape, None));
+        assert!(p.key(winit::keyboard::KeyCode::Escape, None, false, false));
+        assert!(!p.key(winit::keyboard::KeyCode::Escape, None, false, false));
         assert_eq!(
             p.take_choice(),
             Some(None),

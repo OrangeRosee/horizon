@@ -129,6 +129,13 @@ impl Game<'_> {
         canceled
     }
 
+    /// What a key press types in the open editor: nothing for a shortcut (`types_text`), and what
+    /// the character hook leaves of the rest.
+    pub(super) fn editor_key_text<'a>(&self, text: Option<&'a str>) -> Option<Cow<'a, str>> {
+        text.filter(|_| self.types_text())
+            .and_then(|text| self.editor_text_pre(text))
+    }
+
     /// Preserve the editor's ordinary grouped insert; only allocate if characters are removed.
     pub(super) fn editor_text_pre<'a>(&self, text: &'a str) -> Option<Cow<'a, str>> {
         if !listened(HookId::ScreenCharTypedPre) {
