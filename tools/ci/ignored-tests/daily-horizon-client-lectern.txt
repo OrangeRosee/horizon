@@ -1,4 +1,6 @@
 # Prepared-resource lectern tests.
 # PACKAGE TEST TARGET daily REASON; exact logical libtest identities, sorted.
+horizon-client game::books::lectern_tests::an_off_hand_book_goes_onto_an_empty_lectern lib daily resources
 horizon-client game::books::lectern_tests::placing_a_book_clears_powered_and_the_bulb_below lib daily resources
 horizon-client game::native_client_session::tests::lectern_read_follows_the_tracked_block_entity lib daily resources
+horizon-client game::remote::interaction_event_tests::use_item_hand_tests::an_empty_lectern_answers_each_hand_on_the_client lib daily resources

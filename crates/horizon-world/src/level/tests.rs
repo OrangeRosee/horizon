@@ -2190,6 +2190,32 @@ fn use_on_a_block_says_which_branch_answered() {
         w.use_branch(pos, Some("minecraft:bone_meal")),
         (InteractionResult::Pass, UseBranch::ItemOn)
     );
+    // LecternBlock: without a book, an empty hand passes to the off hand and
+    // any other item uses the click up without a swing; with one, it opens.
+    let empty = w.id("lectern", &[("has_book", "false")]);
+    let holding = w.id("lectern", &[("has_book", "true")]);
+    let stick = Some("minecraft:stick");
+    for (state, item, answer) in [
+        (empty, None, (InteractionResult::Pass, UseBranch::ItemOn)),
+        (
+            empty,
+            stick,
+            (InteractionResult::Consume, UseBranch::WithoutItem),
+        ),
+        (
+            holding,
+            None,
+            (InteractionResult::Success, UseBranch::WithoutItem),
+        ),
+        (
+            holding,
+            stick,
+            (InteractionResult::Success, UseBranch::WithoutItem),
+        ),
+    ] {
+        w.put(pos, state);
+        assert_eq!(w.use_branch(pos, item), answer, "{item:?}");
+    }
 }
 
 #[test]

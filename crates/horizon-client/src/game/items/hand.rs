@@ -1332,11 +1332,8 @@ impl Game<'_> {
                 || self.can_place_on_in_adventure(hit.pos)
         }
     }
-    /// A lectern with no book (`LecternBlock.useWithoutItem` consumes the click and does nothing).
-    pub(super) fn block_is_empty_lectern(&self, hit: &super::Hit) -> bool {
-        self.block_is_empty_lectern_at(hit.pos)
-    }
-    fn block_is_empty_lectern_at(&self, pos: [i32; 3]) -> bool {
+    /// A lectern with no book: nothing to open.
+    pub(super) fn block_is_empty_lectern_at(&self, pos: [i32; 3]) -> bool {
         let state = self.world.block(pos[0], pos[1], pos[2]);
         &*self.res.facts().get(state).name == "minecraft:lectern"
             && self

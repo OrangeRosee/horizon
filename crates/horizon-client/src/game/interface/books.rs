@@ -1215,6 +1215,18 @@ impl Game<'_> {
             _ => Ok(state),
         }
     }
+    /// `ItemTags.LECTERN_BOOKS`, which a data pack can add its own books to,
+    /// not only the two vanilla items.
+    fn is_lectern_book(&self, stack: &ItemStack) -> bool {
+        world_items!(self)
+            .item_tags
+            .get("minecraft:lectern_books")
+            .is_some_and(|books| books.contains(&*stack.item))
+    }
+    /// Whether `LecternBlock.useItemOn` puts `held` onto the block at `pos`.
+    pub(super) fn lectern_takes(&self, pos: [i32; 3], held: Option<&ItemStack>) -> bool {
+        self.block_is_empty_lectern_at(pos) && held.is_some_and(|stack| self.is_lectern_book(stack))
+    }
     /// `LecternBlock.useItemOn`: a book goes onto an empty lectern.
     pub(super) fn use_lectern(&mut self, pos: [i32; 3], held: Option<&ItemStack>) -> bool {
         let key = (pos[0], pos[1], pos[2]);
@@ -1228,14 +1240,7 @@ impl Game<'_> {
             return false;
         }
         let has_book = matches!(self.world.block_entities.get(&key), Some(BlockEntity::Lectern(l)) if l.book.is_some());
-        // `LecternBlock.useItemOn`: `ItemTags.LECTERN_BOOKS`, which a data
-        // pack can add its own books to, not only the two vanilla items.
-        let Some(book) = held.filter(|h| {
-            world_items!(self)
-                .item_tags
-                .get("minecraft:lectern_books")
-                .is_some_and(|books| books.contains(&*h.item))
-        }) else {
+        let Some(book) = held.filter(|stack| self.is_lectern_book(stack)) else {
             return false;
         };
         if has_book {

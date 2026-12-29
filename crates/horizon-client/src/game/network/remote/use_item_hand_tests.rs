@@ -139,3 +139,39 @@ fn the_item_event_names_this_client_on_a_predicted_use() {
         });
     });
 }
+
+/// `LecternBlock.useItemOn` as this client predicts it: an empty lectern takes
+/// a book from either hand (SUCCESS, a swing), passes an empty main hand on to
+/// the off hand, and uses up a click with anything else without a swing.
+#[test]
+#[ignore = "daily"]
+fn an_empty_lectern_answers_each_hand_on_the_client() {
+    with_interaction_game(true, |game| {
+        let lectern = game
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:lectern")
+            .unwrap();
+        game.world.set(0, 64, 0, lectern).unwrap();
+        game.forced_hit = Some(hit());
+        let book = Some(ItemStack::new("minecraft:written_book", 1));
+        let stick = Some(ItemStack::new("minecraft:stick", 1));
+        for (hand, held, ends, swings) in [
+            (Hand::Main, book.clone(), true, true),
+            (Hand::Main, stick, true, false),
+            (Hand::Main, None, false, false),
+            (Hand::Off, book, true, true),
+        ] {
+            game.inventory[game.selected] = None;
+            game.offhand = None;
+            match hand {
+                Hand::Main => game.inventory[game.selected] = held.clone(),
+                Hand::Off => game.offhand = held.clone(),
+            }
+            game.swing = Default::default();
+            assert_eq!(game.remote_use_item_on(hand), ends, "{hand:?} {held:?}");
+            assert_eq!(game.swing.swinging(), swings, "{hand:?} {held:?}");
+        }
+    });
+}
