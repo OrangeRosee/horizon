@@ -2237,7 +2237,7 @@ mod tests {
         ui.click(s, at, SIZE, false, false, shift)
     }
     fn key(ui: &mut Ui, s: &mut Settings, key: K) -> Vec<Output> {
-        ui.key(s, key, None, false, SIZE)
+        ui.key(s, key, None, false, false, SIZE)
     }
     fn focus_on(ui: &mut Ui, item: Item) {
         ui.set_focus(Some(Target::Row(item)));
@@ -2369,7 +2369,7 @@ mod tests {
         press(&mut ui, &mut s, (x + 4.0, y + 4.0));
         assert!(ui.typing());
         for c in ["c", "l", "o", "u", "d"] {
-            ui.key(&mut s, K::KeyA, Some(c), false, SIZE);
+            ui.key(&mut s, K::KeyA, Some(c), false, false, SIZE);
         }
         let found = ui.listed(&s, SIZE);
         assert_eq!(
@@ -2379,6 +2379,9 @@ mod tests {
                 (Page::Quality, Item::Vanilla(Opt::CloudRange))
             ]
         );
+        // Ctrl+Backspace takes the whole word out.
+        ui.key(&mut s, K::Backspace, None, false, true, SIZE);
+        assert_eq!(ui.listed(&s, SIZE), all);
         // Words of a description find it too.
         ui.set_search("tearing");
         let found = ui.listed(&s, SIZE);

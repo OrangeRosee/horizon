@@ -4573,7 +4573,7 @@ impl OptionsUi {
             }
             return Vec::new();
         }
-        // `hasControlDownWithQuirk`: a word at a time in the pack and mod searches.
+        // `hasControlDownWithQuirk`: a word at a time in the text boxes.
         let ctrl = self.modifiers & EDIT_MODIFIER != 0;
         // Ctrl+B types no b into a search, but AltGr's letters are text.
         let alt = self.modifiers & crate::mod_list::ALT != 0;
@@ -4643,11 +4643,11 @@ impl OptionsUi {
             };
             return self.bind_key(s, value);
         }
-        if self.page() == Page::SplitProfiles && self.split_profiles.key(key, text) {
+        if self.page() == Page::SplitProfiles && self.split_profiles.key(key, text, shift, ctrl) {
             return Vec::new();
         }
         if self.page() == Page::ControllerRadialName {
-            return self.radial_name_key(s, key, text);
+            return self.radial_name_key(s, key, text, shift, ctrl);
         }
 
         // The size it was drawn at; before the first draw, one its keys can lay out at.
@@ -4658,7 +4658,7 @@ impl OptionsUi {
         };
         self.shell_framebuffers();
         if let Some(shell) = self.shell_mut() {
-            let outputs = shell.key(s, key, text, shift, gui);
+            let outputs = shell.key(s, key, text, shift, ctrl, gui);
             return self.shell_events(s, outputs);
         }
 
@@ -4678,7 +4678,7 @@ impl OptionsUi {
             }
             self.sync_field(s);
             if let Some(edit) = self.focused_box() {
-                if !edit.key(key, false, shift)
+                if !edit.key(key, ctrl, shift)
                     && let Some(t) = text
                 {
                     let typed: String = t.chars().filter(|c| !c.is_control()).collect();
@@ -4699,7 +4699,7 @@ impl OptionsUi {
                 } else {
                     &mut self.settings_search
                 };
-                if !search.key(key, false, shift)
+                if !search.key(key, ctrl, shift)
                     && let Some(t) = text
                 {
                     let typed: String = t.chars().filter(|c| !c.is_control()).collect();
@@ -4712,7 +4712,7 @@ impl OptionsUi {
                 return Vec::new();
             }
         } else if self.page() == Page::Language && self.focus.is_none() {
-            if !self.language_search.key(key, false, shift)
+            if !self.language_search.key(key, ctrl, shift)
                 && let Some(t) = text
             {
                 let typed: String = t.chars().filter(|c| !c.is_control()).collect();
@@ -4723,7 +4723,7 @@ impl OptionsUi {
             self.scroll = 0.0;
             self.relayout();
         } else if self.settings_search_active() && self.focus.is_none() {
-            if !self.settings_search.key(key, false, shift)
+            if !self.settings_search.key(key, ctrl, shift)
                 && let Some(t) = text
             {
                 let typed: String = t.chars().filter(|c| !c.is_control()).collect();
@@ -5022,6 +5022,10 @@ mod tests {
         ui.key(&mut s, &atlas, K::KeyC, Some("cd"));
         ui.key(&mut s, &atlas, K::Backspace, None);
         assert!(matches!(value(&s, 0), V::Text { value, .. } if value == "ab"));
+        ui.modifiers = EDIT_MODIFIER;
+        ui.key(&mut s, &atlas, K::Backspace, None);
+        assert!(matches!(value(&s, 0), V::Text { value, .. } if value.is_empty()));
+        ui.modifiers = 0;
 
         ui.focus = Some(FocusId::Act(Act::NativeAdd(0, 1)));
         let events = ui.key(&mut s, &atlas, K::Enter, None);
@@ -5152,6 +5156,31 @@ mod tests {
             ui.modifiers = 0;
             ui.key(&mut s, &atlas, K::KeyB, Some("b"));
             assert_eq!(searched(&ui), "air ąb", "AltGr+A types and selects nothing");
+        }
+    }
+
+    /// The Language list's and the settings' searches step a word at a time with Ctrl, as every
+    /// `EditBox`.
+    #[test]
+    fn the_language_and_settings_searches_step_by_words() {
+        use winit::keyboard::KeyCode as K;
+        let atlas = atlas();
+        let mut s = Settings::default();
+        for page in [Page::Language, Page::KeyBinds] {
+            let mut ui = OptionsUi::default();
+            ui.show(page);
+            ui.settings_search.focused = page != Page::Language;
+            for c in ["a", "b", " ", "c", "d"] {
+                ui.key(&mut s, &atlas, K::KeyA, Some(c));
+            }
+            ui.modifiers = EDIT_MODIFIER;
+            ui.key(&mut s, &atlas, K::Backspace, None);
+            let search = if page == Page::Language {
+                &ui.language_search
+            } else {
+                &ui.settings_search
+            };
+            assert_eq!(search.value, "ab ", "{page:?}");
         }
     }
 

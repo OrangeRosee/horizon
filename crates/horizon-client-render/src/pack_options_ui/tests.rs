@@ -127,11 +127,11 @@ fn left_and_right_step_the_presets() {
     let mut s = Settings::default();
     let mut shell = shell_of(with_presets());
     shell.set_focus(Some(Target::Row(Item::Presets)));
-    shell.key(&mut s, K::ArrowRight, None, false, SIZE);
+    shell.key(&mut s, K::ArrowRight, None, false, false, SIZE);
     assert_eq!(shell.screen.current_preset().as_deref(), Some("fast"));
-    shell.key(&mut s, K::ArrowRight, None, false, SIZE);
+    shell.key(&mut s, K::ArrowRight, None, false, false, SIZE);
     assert_eq!(shell.screen.current_preset().as_deref(), Some("pretty"));
-    shell.key(&mut s, K::ArrowLeft, None, false, SIZE);
+    shell.key(&mut s, K::ArrowLeft, None, false, false, SIZE);
     assert_eq!(shell.screen.current_preset().as_deref(), Some("fast"));
     assert_eq!(shell.focused_row(), Some(Item::Presets));
 }
@@ -165,10 +165,10 @@ fn sliders_stop_at_the_entrys_step() {
     assert_eq!(value(&shell, "p:clouds"), Some(&ConfigValue::Number(6.0)));
     // Held by the press, Right goes one step on and Left one back.
     shell.set_focus(Some(Target::Row(Item::Entry(0))));
-    shell.key(&mut s, K::ArrowRight, None, false, SIZE);
+    shell.key(&mut s, K::ArrowRight, None, false, false, SIZE);
     assert_eq!(value(&shell, "p:clouds"), Some(&ConfigValue::Number(8.0)));
-    shell.key(&mut s, K::ArrowLeft, None, false, SIZE);
-    shell.key(&mut s, K::ArrowLeft, None, false, SIZE);
+    shell.key(&mut s, K::ArrowLeft, None, false, false, SIZE);
+    shell.key(&mut s, K::ArrowLeft, None, false, false, SIZE);
     assert_eq!(value(&shell, "p:clouds"), Some(&ConfigValue::Number(4.0)));
 }
 
@@ -226,7 +226,7 @@ fn tab_reaches_every_row_of_every_page() {
         shell.show(page);
         shell.set_focus(None);
         for _ in 0..8 {
-            shell.key(&mut s, K::Tab, None, false, SIZE);
+            shell.key(&mut s, K::Tab, None, false, false, SIZE);
             if let Some(row) = shell.focused_row()
                 && !seen.contains(&row)
             {

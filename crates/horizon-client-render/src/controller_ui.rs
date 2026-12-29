@@ -693,7 +693,7 @@ mod tests {
         ui
     }
     fn key(ui: &mut Ui, s: &mut Settings, key: K) -> Vec<Output> {
-        ui.key(s, key, None, false, SIZE)
+        ui.key(s, key, None, false, false, SIZE)
     }
     use crate::hud::test_atlas as atlas;
     /// Draw a frame, as the options screen does with what it waits on, and the frame's widgets.

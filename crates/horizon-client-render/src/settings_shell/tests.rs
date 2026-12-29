@@ -126,7 +126,7 @@ fn frame(shell: &mut Shell<Probe>, s: &mut Settings, atlas: &HudAtlas) -> (f32, 
     );
     let size = (batch.width, batch.height);
     shell.scroll(s, size, -1.0);
-    shell.key(s, K::ArrowDown, None, false, size);
+    shell.key(s, K::ArrowDown, None, false, false, size);
     shell.wheel(s, size, (0.0, 0.0), 1.0);
     size
 }
@@ -229,12 +229,12 @@ fn undo_appears_after_a_change_and_puts_back_what_the_screen_opened_with() {
     // From the keyboard: Tab reaches it, Enter undoes and leaves the focus on Done.
     shell.click(&mut s, at, SIZE, false, false, false);
     let reached = (0..100).any(|_| {
-        shell.key(&mut s, K::Tab, None, false, SIZE);
+        shell.key(&mut s, K::Tab, None, false, false, SIZE);
         shell.focus == Some(Target::Undo)
     });
     assert!(reached);
     assert_eq!(
-        shell.key(&mut s, K::Enter, None, false, SIZE),
+        shell.key(&mut s, K::Enter, None, false, false, SIZE),
         vec![CLICK, CHANGED]
     );
     assert_eq!(s.fov, 70.0);
@@ -368,7 +368,7 @@ fn a_press_on_the_track_slides_and_on_the_name_only_focuses() {
 fn the_keyboard_walks_the_live_rows_past_the_view_and_presses_them() {
     let mut s = Settings::default();
     let mut shell = Shell::<Probe>::default();
-    let mut key = |shell: &mut Shell<Probe>, k| shell.key(&mut s, k, None, false, SHORT);
+    let mut key = |shell: &mut Shell<Probe>, k| shell.key(&mut s, k, None, false, false, SHORT);
     // Tab: the search, the two pages, then the first row.
     for _ in 0..4 {
         key(&mut shell, K::Tab);
@@ -396,7 +396,7 @@ fn the_keyboard_walks_the_live_rows_past_the_view_and_presses_them() {
 fn left_and_right_step_a_focused_choice_and_leave_other_rows() {
     let mut s = Settings::default();
     let mut shell = Shell::<Probe>::default();
-    let mut key = |shell: &mut Shell<Probe>, k| shell.key(&mut s, k, None, false, SIZE);
+    let mut key = |shell: &mut Shell<Probe>, k| shell.key(&mut s, k, None, false, false, SIZE);
     shell.set_focus(Some(Target::Row(CHOICE)));
     // Right is a press, Left a Shift press: the screen's own way back, and the focus stays.
     assert_eq!(key(&mut shell, K::ArrowRight), vec![CLICK, CHANGED]);
@@ -459,7 +459,7 @@ fn leaving_the_search_field_gives_the_keys_back() {
     let at = middle_of(&mut shell, FIRST_FILLER, SIZE);
     shell.click(&mut s, at, SIZE, false, false, false);
     Hosted::blur_search(&mut shell);
-    shell.key(&mut s, K::ArrowDown, None, false, SIZE);
+    shell.key(&mut s, K::ArrowDown, None, false, false, SIZE);
     assert!(shell.shows_focus(Target::Row(FIRST_FILLER + 1)));
 }
 
@@ -469,7 +469,7 @@ fn a_key_that_moves_nothing_shows_no_focus() {
     let mut shell = Shell::<Probe>::default();
     let at = middle_of(&mut shell, FIRST_FILLER, SIZE);
     shell.click(&mut s, at, SIZE, false, false, false);
-    shell.key(&mut s, K::ShiftLeft, None, false, SIZE);
+    shell.key(&mut s, K::ShiftLeft, None, false, false, SIZE);
     assert!(!shell.shows_focus(Target::Row(FIRST_FILLER)));
 }
 
@@ -486,7 +486,7 @@ fn a_click_leaves_no_focus_showing_until_a_key_moves_it() {
     shell.click(&mut s, at, SIZE, false, false, false);
     assert!(!shell.shows_focus(Target::Row(FIRST_FILLER)));
     // The next key goes on from the row clicked, and shows where it went.
-    shell.key(&mut s, K::ArrowDown, None, false, SIZE);
+    shell.key(&mut s, K::ArrowDown, None, false, false, SIZE);
     assert!(shell.shows_focus(Target::Row(FIRST_FILLER + 1)));
 }
 
@@ -720,7 +720,10 @@ fn the_collapsed_rows_arrows_walk_every_page_and_its_ends_go_no_further() {
         .2;
     assert_eq!(before, Part::Prev);
     shell.set_focus(Some(Target::Page(PAGES - 1)));
-    assert_eq!(shell.key(&mut s, K::Enter, None, false, size), [CLICK]);
+    assert_eq!(
+        shell.key(&mut s, K::Enter, None, false, false, size),
+        [CLICK]
+    );
     drawn(&mut shell, &s, SHORT_WINDOW);
     let now = shell
         .page_places()
@@ -791,10 +794,14 @@ fn a_link_opens_a_page_out_of_the_list_and_escape_comes_back_to_the_links_page()
     assert_eq!(shell.listed(&s, SIZE), [(DEEP, u32::from(DEEP))]);
     drawn(&mut shell, &s, TALL);
     assert_eq!(shell.lit_page(), Some(1));
-    assert!(shell.key(&mut s, K::Escape, None, false, SIZE).is_empty());
+    assert!(
+        shell
+            .key(&mut s, K::Escape, None, false, false, SIZE)
+            .is_empty()
+    );
     assert_eq!(shell.open_page(), Some(1));
     assert_eq!(
-        shell.key(&mut s, K::Escape, None, false, SIZE),
+        shell.key(&mut s, K::Escape, None, false, false, SIZE),
         [Output::Done]
     );
 }

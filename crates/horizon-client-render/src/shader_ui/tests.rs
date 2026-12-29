@@ -306,10 +306,14 @@ fn options_wait_for_apply_and_links_go_in_and_escape_back_out() {
         &mut |_, _| {},
     );
     assert_eq!(shell.lit_page(), Some(Tab::Screen(1)));
-    assert!(shell.key(&mut s, K::Escape, None, false, SIZE).is_empty());
+    assert!(
+        shell
+            .key(&mut s, K::Escape, None, false, false, SIZE)
+            .is_empty()
+    );
     assert_eq!(shell.open_page(), Some(Tab::Screen(1)));
-    shell.key(&mut s, K::Escape, None, false, SIZE);
-    let done = shell.key(&mut s, K::Escape, None, false, SIZE);
+    shell.key(&mut s, K::Escape, None, false, false, SIZE);
+    let done = shell.key(&mut s, K::Escape, None, false, false, SIZE);
     assert_eq!(
         done,
         [Output::Done],
@@ -326,10 +330,10 @@ fn left_and_right_step_an_option_and_a_shift_click_steps_it_back() {
     let mut shell = shell_at(Tab::Screen(0));
     let value = |s: &Settings| classic(s).unwrap().value("QUALITY").map(str::to_owned);
     shell.set_focus(Some(Target::Row(Item::Option(1))));
-    shell.key(&mut s, K::ArrowRight, None, false, SIZE);
+    shell.key(&mut s, K::ArrowRight, None, false, false, SIZE);
     assert_eq!(value(&s).as_deref(), Some("2"));
-    shell.key(&mut s, K::ArrowLeft, None, false, SIZE);
-    shell.key(&mut s, K::ArrowLeft, None, false, SIZE);
+    shell.key(&mut s, K::ArrowLeft, None, false, false, SIZE);
+    shell.key(&mut s, K::ArrowLeft, None, false, false, SIZE);
     assert_eq!(value(&s).as_deref(), Some("3"));
     let at = shell.point_at(&s, SIZE, Item::Option(1));
     shell.click(&mut s, at, SIZE, false, true, false);
@@ -358,7 +362,7 @@ fn tab_reaches_every_pack_the_folder_and_the_built_in_setting() {
     let mut shell = shell_at(Tab::Packs);
     let mut seen = Vec::new();
     for _ in 0..16 {
-        shell.key(&mut s, K::Tab, None, false, SIZE);
+        shell.key(&mut s, K::Tab, None, false, false, SIZE);
         if let Some(item) = shell.focused_row()
             && !seen.contains(&item)
         {
@@ -418,7 +422,7 @@ fn a_horizon_packs_edits_batch_behind_apply_and_flush_on_leave() {
     assert_eq!(shell.release(), None);
     assert!(is_pending(&mut shell, &s));
     // Left steps it one step without immediately saving either.
-    let stepped = shell.key(&mut s, K::ArrowLeft, None, false, SIZE);
+    let stepped = shell.key(&mut s, K::ArrowLeft, None, false, false, SIZE);
     assert_eq!(stepped, [Output::Event(Event::SliderDrag)]);
     assert!((s.shader_packs[0].values[0] - 0.9).abs() < 1e-6);
     assert!(is_pending(&mut shell, &s));
@@ -441,7 +445,7 @@ fn a_horizon_packs_edits_batch_behind_apply_and_flush_on_leave() {
     assert!(!is_pending(&mut shell, &s));
     // A further edit left unapplied flushes cleanly when leaving the screen.
     assert!(press(&mut shell, &mut s, Item::Option(0)).is_empty());
-    let stepped = shell.key(&mut s, K::ArrowLeft, None, false, SIZE);
+    let stepped = shell.key(&mut s, K::ArrowLeft, None, false, false, SIZE);
     assert_eq!(stepped, [Output::Event(Event::SliderDrag)]);
     assert!((s.shader_packs[0].values[0] - 0.8).abs() < 1e-6);
     assert!(is_pending(&mut shell, &s));
@@ -458,7 +462,7 @@ fn undo_stays_available_when_edited_back_to_opening_value_after_apply() {
     };
     // Open at 0.5, step to 0.6 and Apply (disk now holds 0.6).
     assert!(press(&mut shell, &mut s, Item::Option(0)).is_empty());
-    let stepped = shell.key(&mut s, K::ArrowRight, None, false, SIZE);
+    let stepped = shell.key(&mut s, K::ArrowRight, None, false, false, SIZE);
     assert_eq!(stepped, [Output::Event(Event::SliderDrag)]);
     assert!((s.shader_packs[0].values[0] - 0.6).abs() < 1e-6);
     let apply = shell
@@ -478,7 +482,7 @@ fn undo_stays_available_when_edited_back_to_opening_value_after_apply() {
     assert_eq!(applied, [CLICK, Output::Event(Event::NativePackOptions(0))]);
     // Edit back to opening value 0.5 without applying: disk still differs from opening 0.5.
     assert!(press(&mut shell, &mut s, Item::Option(0)).is_empty());
-    let stepped = shell.key(&mut s, K::ArrowLeft, None, false, SIZE);
+    let stepped = shell.key(&mut s, K::ArrowLeft, None, false, false, SIZE);
     assert_eq!(stepped, [Output::Event(Event::SliderDrag)]);
     assert!((s.shader_packs[0].values[0] - 0.5).abs() < 1e-6);
     assert!(
@@ -539,8 +543,8 @@ fn undo_puts_back_the_pick_the_options_and_a_horizon_packs_values() {
     // Its slider, a step on from the keyboard, then applied so Undo must write back over it.
     shell.show(Tab::Screen(0));
     shell.set_focus(Some(Target::Row(Item::Option(0))));
-    shell.key(&mut s, K::Enter, None, false, SIZE);
-    shell.key(&mut s, K::ArrowRight, None, false, SIZE);
+    shell.key(&mut s, K::Enter, None, false, false, SIZE);
+    shell.key(&mut s, K::ArrowRight, None, false, false, SIZE);
     assert_ne!(s.shader_packs[2].values[0], 0.5);
     let apply = shell
         .foot_at(&s, SIZE)
@@ -590,8 +594,8 @@ fn undo_before_apply_on_a_horizon_pack_skips_disk_write_and_rebuild() {
     let mut s = horizon_pack();
     let mut shell = shell_at(Tab::Screen(0));
     shell.set_focus(Some(Target::Row(Item::Option(0))));
-    shell.key(&mut s, K::Enter, None, false, SIZE);
-    shell.key(&mut s, K::ArrowRight, None, false, SIZE);
+    shell.key(&mut s, K::Enter, None, false, false, SIZE);
+    shell.key(&mut s, K::ArrowRight, None, false, false, SIZE);
     assert_ne!(s.shader_packs[0].values[0], 0.5);
     let undo = shell
         .foot_at(&s, SIZE)

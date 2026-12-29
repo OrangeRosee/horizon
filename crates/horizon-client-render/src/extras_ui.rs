@@ -552,7 +552,7 @@ mod tests {
         );
         assert!(s.extras.chat_animation);
         let reached = (0..100).any(|_| {
-            shell.key(&mut s, K::Tab, None, false, SIZE);
+            shell.key(&mut s, K::Tab, None, false, false, SIZE);
             shell.focused() == Some(Target::Undo)
         });
         assert!(!reached);
@@ -598,7 +598,7 @@ mod tests {
             false,
             false,
         );
-        shell.key(&mut s, K::ArrowDown, None, false, size);
+        shell.key(&mut s, K::ArrowDown, None, false, false, size);
         assert_eq!(shell.focused_row(), Some(first));
     }
 

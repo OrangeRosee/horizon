@@ -276,9 +276,11 @@ impl OptionsUi {
         s: &mut Settings,
         key: winit::keyboard::KeyCode,
         text: Option<&str>,
+        shift: bool,
+        ctrl: bool,
     ) -> Vec<Event> {
         let named = match &mut self.radial.screen.naming {
-            Some(entry) => entry.key(key, text),
+            Some(entry) => entry.key(key, text, shift, ctrl),
             // Nothing to name: Escape still leaves.
             None if key == winit::keyboard::KeyCode::Escape => Named::Back,
             None => Named::Nothing,

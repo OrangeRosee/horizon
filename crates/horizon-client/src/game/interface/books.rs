@@ -689,11 +689,7 @@ impl Game<'_> {
             PhysicalKey::Code(k) => Some(k),
             _ => None,
         };
-        let text = event
-            .text
-            .as_deref()
-            .filter(|_| self.types_text())
-            .and_then(|text| self.editor_text_pre(text));
+        let text = self.editor_key_text(event.text.as_deref());
         self.book_input(key, text.as_deref());
     }
     /// A key and the text it typed in the open book (the keyboard, or a

@@ -789,10 +789,7 @@ impl Game<'_> {
             PhysicalKey::Code(k) => Some(k),
             _ => None,
         };
-        let text = event
-            .text
-            .as_deref()
-            .and_then(|text| self.editor_text_pre(text));
+        let text = self.editor_key_text(event.text.as_deref());
         self.sign_input(key, text.as_deref());
     }
     /// A key and the text it typed on the sign being edited (the keyboard,
