@@ -6,7 +6,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from tools import startup_trace
+from types import SimpleNamespace
+from unittest import mock
+from tools import server_startup_trace, startup_trace
 
 
 class StartupTraceTests(unittest.TestCase):
@@ -228,6 +230,96 @@ class StartupTraceCliTests(unittest.TestCase):
                                              or any(run_root.glob("horizon-startup-*")))
 
 class ServerStartupTraceTests(unittest.TestCase):
+    def test_duplicate_resolved_binaries_are_rejected_before_launch(self):
+        tool = pathlib.Path(server_startup_trace.__file__)
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp).resolve()
+            if os.name == "nt":
+                binary = root / "good.cmd"
+                binary.write_text('@echo off\necho launched >"%STARTUP_TEST_LAUNCHED%"\n'
+                                  'echo Done ^(0.125s^)\nset /p STOP=\n', encoding="ascii")
+            else:
+                binary = root / "good.sh"
+                binary.write_text('#!/bin/sh\necho launched >"$STARTUP_TEST_LAUNCHED"\n'
+                                  "echo 'Done (0.125s)'\nread stop\n", encoding="ascii")
+                binary.chmod(0o755)
+            for reopen in (False, True):
+                with self.subTest(reopen=reopen):
+                    scratch = root / str(reopen)
+                    scratch.mkdir()
+                    marker = scratch / "launched"
+                    command = [sys.executable, "-B", str(tool), "--runs", "1",
+                               "--timeout", "5", "--resources", str(root),
+                               "--bin", str(binary), "--bin", binary.name]
+                    if reopen:
+                        command.append("--reopen")
+                    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "TMPDIR": str(scratch),
+                           "TEMP": str(scratch), "TMP": str(scratch),
+                           "STARTUP_TEST_LAUNCHED": str(marker)}
+                    result = subprocess.run(command, cwd=root, env=env, encoding="utf-8",
+                                            capture_output=True, timeout=30)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("duplicate --bin", result.stderr)
+                    self.assertFalse(marker.exists())
+                    self.assertEqual(list(scratch.iterdir()), [])
+
+    def test_done_from_child_exited_before_first_poll_is_counted(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = pathlib.Path(temp).resolve()
+            (folder / "server").mkdir()
+            args = SimpleNamespace(resources=str(folder), timeout=10)
+            if os.name == "nt":
+                binary = folder / "quick.cmd"
+                binary.write_text("@echo off\necho Done ^(0.125s^)\nexit /b 0\n", encoding="ascii")
+            else:
+                binary = folder / "quick.sh"
+                binary.write_text("#!/bin/sh\necho 'Done (0.125s)'\nexit 0\n", encoding="ascii")
+                binary.chmod(0o755)
+            real_popen = subprocess.Popen
+
+            def already_exited(*popen_args, **popen_kwargs):
+                process = real_popen(*popen_args, **popen_kwargs)
+                try:
+                    self.assertEqual(process.wait(timeout=5), 0)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                        process.wait()
+                    process.stdin.close()
+                return process
+
+            # Delay only the parent's first poll, not the real synthetic
+            # child's output or exit status; the Done line is already written.
+            with mock.patch.object(server_startup_trace.subprocess, "Popen", side_effect=already_exited):
+                result = server_startup_trace.run_once(args, str(binary), folder, "run1")
+            self.assertIsNotNone(result)
+            self.assertEqual(result[3], 0.125)
+
+    def test_done_written_only_after_timeout_and_stop_is_not_counted(self):
+        tool = pathlib.Path(server_startup_trace.__file__)
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp).resolve()
+            if os.name == "nt":
+                binary = root / "late.cmd"
+                binary.write_text("@echo off\nset /p STOP=\necho Done ^(0.125s^)\n", encoding="ascii")
+            else:
+                binary = root / "late.sh"
+                binary.write_text("#!/bin/sh\nread stop\necho 'Done (0.125s)'\n", encoding="ascii")
+                binary.chmod(0o755)
+            command = [sys.executable, "-B", str(tool), "--runs", "1", "--timeout", "0",
+                       "--resources", str(root), "--bin", str(binary)]
+            env = {**os.environ, "PYTHONIOENCODING": "utf-8", "TMPDIR": str(root),
+                   "TEMP": str(root), "TMP": str(root)}
+            result = subprocess.run(command, cwd=root, env=env, encoding="utf-8",
+                                    capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("no run reached Done", result.stdout)
+            self.assertNotIn("server says 0.125 s", result.stdout)
+            logs = list(root.rglob("server-run1.log"))
+            self.assertEqual(len(logs), 1)
+            self.assertIn("Done (0.125s)", logs[0].read_text())
+            self.assertIn(f"(log: {logs[0]})", result.stderr)
+
     def test_cli_fails_when_an_arm_has_no_sample(self):
         tool = pathlib.Path(startup_trace.__file__).with_name("server_startup_trace.py")
         with tempfile.TemporaryDirectory() as temp:

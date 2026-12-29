@@ -64,9 +64,19 @@ def run_once(args, binary, folder, label):
                                 env=env, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT, text=True)
         deadline = started + args.timeout
         try:
-            while time.monotonic() < deadline and proc.poll() is None:
-                if match := DONE.search(log_path.read_text(errors="replace")):
-                    done = ((time.monotonic() - started) * 1000, float(match.group(1)))
+            while time.monotonic() < deadline:
+                # A child can write Done and exit before the next poll. Read
+                # its log even if it has exited; accept a marker only before
+                # the deadline and before asking it to stop.
+                exited = proc.poll() is not None
+                match = DONE.search(log_path.read_text(errors="replace"))
+                observed = time.monotonic()
+                if observed >= deadline:
+                    break
+                if match:
+                    done = ((observed - started) * 1000, float(match.group(1)))
+                    break
+                if exited:
                     break
                 time.sleep(0.01)
         finally:
@@ -97,8 +107,11 @@ def main():
     ap.add_argument("--timeline", action="store_true", help="print every run's timeline, not only the last")
     ap.add_argument("--stats", action="store_true", help="print median/p95/total duration for every named step")
     args = ap.parse_args()
-    bins = [str(pathlib.Path(b).resolve()) for b in (args.bin or [lab.binary(lab.ROOT / "target/release",
-                                                                          "horizon-client")])]
+    resolved_bins = [pathlib.Path(b).resolve() for b in
+                     (args.bin or [lab.binary(lab.ROOT / "target/release", "horizon-client")])]
+    if len(set(resolved_bins)) != len(resolved_bins):
+        ap.error("duplicate --bin path; each binary must resolve to a distinct path")
+    bins = [str(b) for b in resolved_bins]
     args.resources = str(pathlib.Path(args.resources).resolve())
 
     root = pathlib.Path(tempfile.mkdtemp(prefix="horizon-server-startup-"))
