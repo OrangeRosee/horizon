@@ -71,8 +71,11 @@ def install_datapack_fixtures(world, predicates, functions, jar, advancements=No
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(predicate), encoding='utf-8')
     for identifier, contents in functions.items():
-        namespace, path = identifier.split(':', 1)
+        namespace, path = identifier.removeprefix('#').split(':', 1)
         target = pack / 'data' / namespace / 'function' / (path + '.mcfunction')
+        if identifier.startswith('#'):
+            target = pack / 'data' / namespace / 'tags' / 'function' / (path + '.json')
+            contents = json.dumps({'values': contents})
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(contents, encoding='utf-8')
 

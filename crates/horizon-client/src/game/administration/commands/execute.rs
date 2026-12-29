@@ -102,7 +102,7 @@ pub(in crate::game) struct ExecState {
     pub callback: Option<Option<(bool, i32)>>,
     /// The innermost function frame's `return` (`Frame.discard`): what it tells the frame's
     /// caller, `NoReturn` for a `return run` that ended before its command could say.
-    pub(in crate::game::administration) returned: Option<Outcome>,
+    pub(in crate::game) returned: Option<Outcome>,
     /// `ChainModifiers.isReturn`: the chain running is a `return run`'s, so its command's
     /// result is also the frame's.
     pub returning: bool,

@@ -3157,6 +3157,7 @@ def advancement_reward_fixtures(group_names):
 
 
 def function_return_fixtures(group_names):
+    """The functions of the groups, by id, and their function tags: `#id` to a list of ids."""
     functions = {}
     if 'fork function feedback' in group_names:
         try:
@@ -3195,6 +3196,9 @@ def function_return_fixtures(group_names):
                           'function h291:nested\nreturn 9\n',
                           'h291:nested': 'scoreboard players add @s reward_nested 1\n',
                           'minecraft:h291_alias': 'scoreboard players add @s reward_alias 1\n'})
+    for module in discovered_modules():
+        if module.GROUP in group_names and hasattr(module, 'functions'):
+            functions.update(module.functions())
     return functions
 
 
@@ -9393,11 +9397,11 @@ def explosion_creaking_heart_experience():
                        f'/forceload remove {x0} {z0}')
 
 
-def discovered_groups(directory=None):
+def discovered_modules(directory=None):
     """The groups that live in a file of their own under `tools/command_exec_groups/` (#16833).
 
-    A module there defines `GROUP` (the group's name) and `cases(cmd, setup)` (its ops) and is
-    found by its file: adding a group touches no shared line, so two pull requests that each add
+    A module there defines `GROUP` (the group's name) and `cases(cmd, setup)` (its ops), may define
+    `functions()` (`function_return_fixtures`), and is found by its file: adding a group touches no shared line, so two pull requests that each add
     one don't conflict. Sorted by file name, so the order is the same everywhere."""
     import importlib.util
     from pathlib import Path
@@ -9416,8 +9420,13 @@ def discovered_groups(directory=None):
             module = importlib.util.module_from_spec(spec)
             sys.modules[name] = module
             spec.loader.exec_module(module)
-        found.append((module.GROUP, module.cases(cmd, setup)))
+        found.append(module)
     return found
+
+
+def discovered_groups(directory=None):
+    """The name and the ops of each of the `discovered_modules`."""
+    return [(module.GROUP, module.cases(cmd, setup)) for module in discovered_modules(directory)]
 
 
 def with_discovered(result, found):
