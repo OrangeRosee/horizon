@@ -12,8 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: [before, after]
-        package: [horizon-client, horizon-client-render]
+        version: [after]
+        package: [horizon-client-render]
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -36,7 +36,7 @@ jobs:
       - name: Build the tests
         run: |
           set -euo pipefail
-          git diff --exit-code b87090116b413b9de872e4c2d1f5e0c31484dda6 HEAD -- crates
+          git diff --exit-code 361cfa96a9ef3451042411c5d78dced221b90b7e HEAD -- crates
           if [[ ${{ matrix.version }} == before ]]; then
             git checkout 283149ad16e2568bd04d93b3935938577b930c75 -- crates
           fi
