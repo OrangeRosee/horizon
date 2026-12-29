@@ -1,0 +1,57 @@
+name: Check the browser status test race
+on:
+  push:
+    branches: [browser-status-test-race-proof]
+permissions:
+  contents: read
+jobs:
+  race:
+    if: github.repository == 'OrangeRosee/horizon'
+    name: race (${{ matrix.version }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [before, after]
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      HORIZON_TELEMETRY_URL: "off"
+      HORIZON_NO_SCCACHE: "1"
+      HOSTED: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          tools/ci/install_rust.sh libasound2-dev libudev-dev
+          rustup default stable
+      - name: Build the test as it is and with a gateway that waits before its Close
+        run: |
+          set -euo pipefail
+          git diff --exit-code 71c70c2d42f2de9c2fc8a6f57c934b7969f3f3bb HEAD -- crates
+          if [[ ${{ matrix.version }} == before ]]; then
+            git checkout d46e9fd29e1 -- crates/horizon-server/tests/browser_status.rs
+          fi
+          build() {
+            cargo test -p horizon-server --locked --test browser_status --no-run --message-format=json \
+              | jq -r 'select(.executable != null and .target.name == "browser_status" and (.target.kind | index("test"))) | .executable' | tail -1
+          }
+          cp "$(build)" "$RUNNER_TEMP/plain"
+          sed -i 's/^                match ws.close(None) {/                std::thread::sleep(Duration::from_millis(50));\n&/' crates/horizon-server/examples/browser_status/gateway.rs
+          git diff --stat; git diff crates/horizon-server/examples
+          cp "$(build)" "$RUNNER_TEMP/slow"
+      - name: Run them
+        run: |
+          name=the_selected_server_supplies_counts_only
+          count() { # program, runs, at once
+            seq "$2" | xargs -P "$3" -I{} sh -c '"$0" --exact "$1" > /dev/null 2>&1 || echo failed' "$1" "$name" | wc -l
+          }
+          echo "RESULT ${{ matrix.version }} as it is: $(count "$RUNNER_TEMP/plain" 4000 16) of 4000 failed"
+          echo "RESULT ${{ matrix.version }} slow gateway: $(count "$RUNNER_TEMP/slow" 50 4) of 50 failed"
+          "$RUNNER_TEMP/slow" --exact "$name" 2>&1 | grep -E "panicked|kind:|test result" || true
+          "$RUNNER_TEMP/plain" || true
