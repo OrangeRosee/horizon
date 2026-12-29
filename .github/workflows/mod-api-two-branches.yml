@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        commit: [b29e7430b53fc30bfa3e315fef5e514249a305fa]
+        commit: [b87090116b413b9de872e4c2d1f5e0c31484dda6, 40567e59abdc35be112655bda1fcb1cd739d8fd3]
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -31,4 +31,4 @@ jobs:
           rustup default stable
           printf '[profile.dev.package.horizon-mod-api-gen]\nopt-level = 1\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
       - name: The mod API stays as it was
-        run: python3 tools/check_mod_api_unchanged.py --base 97a1560e5f00191bc8ce8d6919e1dd82993a61d7 --allow-added
+        run: python3 tools/check_mod_api_unchanged.py --base 283149ad16e2568bd04d93b3935938577b930c75 --allow-added
