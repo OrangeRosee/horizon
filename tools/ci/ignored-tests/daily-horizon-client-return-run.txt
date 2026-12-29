@@ -1,0 +1,6 @@
+# Prepared-resource tests of `return run` and forked `execute` chains.
+# PACKAGE TEST TARGET daily REASON; exact logical libtest identities, sorted.
+horizon-client game::functions::recursion_tests::a_failing_modifier_drops_its_own_source_from_a_fork lib daily resources
+horizon-client game::functions::recursion_tests::return_run_ends_a_function_tag_at_its_first_return lib daily resources
+horizon-client game::functions::recursion_tests::return_run_fails_its_function_when_the_command_does_not_run lib daily resources
+horizon-client game::functions::recursion_tests::return_run_runs_for_the_first_source_that_reaches_the_command lib daily resources
