@@ -234,6 +234,75 @@ class MemorySwarmBenchTests(unittest.TestCase):
                             self.assertIn("VERDICT: FAIL (hash mismatch)", result.stdout)
                             self.assertNotIn("VERDICT: WIN", result.stdout)
 
+    def test_duplicate_numbered_sample_preserves_only_agreed_hash_evidence(self):
+        cli = Path(bench.__file__).with_name("memory_compare.py")
+        for case, verdict in (("matching", "incomplete"), ("agreed_mismatch", "mismatch"),
+                              ("conflicting", "incomplete"), ("missing_field", "incomplete"),
+                              ("blank_field", "incomplete"), ("partial_agreement", "mismatch")):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                root = self.write_results(Path(tmp), pairs=4)
+                for path in (root / "runs").glob("*.stdout"):
+                    baseline = path.stem.endswith("-base")
+                    row = {"phase": "decode", "shape": "asis", "sample": 1,
+                           "cpu_us": 100 if baseline else 90, "hash": "a", "checksum": "x"}
+                    rows = [row]
+                    if not baseline:
+                        if case in ("agreed_mismatch", "missing_field", "blank_field"):
+                            row["hash"] = "b"
+                        if case == "partial_agreement":
+                            row["checksum"] = "y"
+                        second = dict(row)
+                        if case in ("conflicting", "partial_agreement"):
+                            second["hash"] = "b"
+                        elif case == "missing_field":
+                            del second["hash"]
+                        elif case == "blank_field":
+                            second["hash"] = ""
+                        # Later agreeing rows cannot resurrect an already ambiguous field.
+                        rows.extend((second, dict(row)))
+                    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+                for require in (False, True):
+                    with self.subTest(require_win=require):
+                        result = subprocess.run(
+                            [sys.executable, cli, root, *(["--require-win"] if require else [])],
+                            capture_output=True, text=True, timeout=15,
+                        )
+                        expected = 0 if verdict == "incomplete" and not require else 2
+                        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                        if verdict == "mismatch":
+                            self.assertIn("VERDICT: FAIL (hash mismatch)", result.stdout)
+                            self.assertIn("numbered sample 1", result.stdout)
+                            if case == "partial_agreement":
+                                self.assertIn("decode[shape=asis].checksum: ['x', 'y']", result.stdout)
+                                self.assertNotIn("decode[shape=asis].hash:", result.stdout)
+                        else:
+                            self.assertIn("VERDICT: no signal", result.stdout)
+                        self.assertNotIn("VERDICT: WIN", result.stdout)
+
+    def test_key_value_numbered_sample_tokens_preserve_integer_identity(self):
+        cli = Path(bench.__file__).with_name("memory_compare.py")
+        for token, complete in (("1", True), ("0", True), ("01", True),
+                                ("1.0", False), ("1e0", False), ("1garbage", False),
+                                ("true", False), ("", False), ("-1", False)):
+            with self.subTest(token=token), tempfile.TemporaryDirectory() as tmp:
+                root = self.write_results(
+                    Path(tmp), pairs=4,
+                    line=lambda side: f"sample={token} alloc_bytes={100 if side == 'base' else 90} "
+                                      "checksum=9007199254740993\n",
+                )
+                result = subprocess.run([sys.executable, cli, root, "--require-win"],
+                                        capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, 0 if complete else 2, result.stdout + result.stderr)
+                if complete:
+                    self.assertIn("VERDICT: WIN on 1 metric(s): alloc_bytes", result.stdout)
+                    row = bench.parse_stdout(f"sample={token} alloc_bytes=100 checksum=9007199254740993")[0]
+                    self.assertIs(type(row["sample"]), int)
+                    self.assertIs(type(row["alloc_bytes"]), float)
+                    self.assertEqual(row["checksum"], "9007199254740993")
+                else:
+                    self.assertIn("incomplete numbered sample identity evidence", result.stdout)
+                    self.assertNotIn("VERDICT: WIN", result.stdout)
+
     def test_compare_no_win_with_fewer_than_four_pairs(self):
         # Every pair agrees and the hash matches, but 1 pair is a smoke
         # test, never a win.

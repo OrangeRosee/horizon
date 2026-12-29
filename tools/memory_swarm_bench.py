@@ -110,8 +110,11 @@ def parse_stdout(text):
     kv = {}
     for key, value in re.findall(r"(\w[\w.-]*)=(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)", text):
         kv[key] = float(value)
-    for key, value in re.findall(r"(\w[\w.-]*)=([^\s,;]+)", text):
-        if NUMBER_HASH_KEY.search(key):
+    for key, value in re.findall(r"(\w[\w.-]*)=([^\s,;]*)", text):
+        if key == "sample":
+            # Use the complete token, not a parsed metric's numeric prefix.
+            kv[key] = int(value) if re.fullmatch(r"-?[0-9]+", value) else value
+        elif value and NUMBER_HASH_KEY.search(key):
             # As printed: a float would round a 64-bit checksum. NaN is no identity.
             kv[key] = "" if NOT_FINITE.fullmatch(value) else value
     return [kv] if kv else []
@@ -214,8 +217,13 @@ def load_runs(results: Path):
                 if type(sample) is not int or sample < 0:
                     invalid_samples = True
                 elif (workload, sample) in sample_hashes:
-                    # An ambiguous duplicate cannot supply one sample's identity.
-                    sample_hashes[workload, sample] = None
+                    # A duplicate bars a win, but fields that EVERY duplicate
+                    # agrees on still supply evidence of an actual mismatch.
+                    previous = sample_hashes[workload, sample]
+                    sample_hashes[workload, sample] = {
+                        field: value for field, value in previous.items()
+                        if value.strip() and h.get(field) == value
+                    }
                     invalid_samples = True
                 else:
                     sample_hashes[workload, sample] = h
