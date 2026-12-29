@@ -773,15 +773,15 @@ mod tests {
         let create = |p: &SplitProfiles| p.buttons(427.0, 240.0)[0].2;
         p.type_text("bea");
         assert!(!create(&p), "on the list already, whatever the case");
-        p.key(winit::keyboard::KeyCode::Backspace, None);
+        p.key(winit::keyboard::KeyCode::Backspace, None, false, false);
         p.type_text("x");
         assert!(create(&p));
-        p.key(winit::keyboard::KeyCode::Enter, None);
+        p.key(winit::keyboard::KeyCode::Enter, None, false, false);
         assert_eq!(p.take_choice(), Some(Some("bex".into())));
         // Escape on New Profile goes back to the list, not out of the page.
         press(&mut p, &atlas, "New Profile...");
-        assert!(p.key(winit::keyboard::KeyCode::Escape, None));
-        assert!(!p.key(winit::keyboard::KeyCode::Escape, None));
+        assert!(p.key(winit::keyboard::KeyCode::Escape, None, false, false));
+        assert!(!p.key(winit::keyboard::KeyCode::Escape, None, false, false));
         assert_eq!(
             p.take_choice(),
             Some(None),
