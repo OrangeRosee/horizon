@@ -1,0 +1,39 @@
+name: Check pack and mod search keys on Windows
+on:
+  push:
+    branches: [pack-search-keyboard-windows]
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.repository == 'OrangeRosee/horizon'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [first, after]
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      HORIZON_TELEMETRY_URL: "off"
+      HORIZON_NO_SCCACHE: "1"
+      HORIZON_NO_AUDIO: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - name: Take the Select all fix back out
+        if: matrix.version == 'first'
+        shell: bash
+        run: |
+          sed -i 's/if key != winit::keyboard::KeyCode::KeyA/if true/' crates/horizon-client-render/src/screen_draw.rs
+          git diff --stat --exit-code && exit 1 || true
+      - name: Install Rust
+        shell: bash
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: The search test
+        shell: bash
+        run: cargo test --locked -p horizon-client-render --lib the_pack_and_mod_searches_take_the_keyboard
