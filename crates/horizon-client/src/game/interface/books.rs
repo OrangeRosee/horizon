@@ -1223,9 +1223,9 @@ impl Game<'_> {
             .get("minecraft:lectern_books")
             .is_some_and(|books| books.contains(&*stack.item))
     }
-    /// Whether `LecternBlock.useItemOn` puts `held` onto the block at `pos`.
-    pub(super) fn lectern_takes(&self, pos: [i32; 3], held: Option<&ItemStack>) -> bool {
-        self.block_is_empty_lectern_at(pos) && held.is_some_and(|stack| self.is_lectern_book(stack))
+    /// Whether `LecternBlock.useItemOn` puts `held` onto the block hit.
+    pub(super) fn lectern_takes(&self, hit: &super::Hit, held: Option<&ItemStack>) -> bool {
+        self.block_is_empty_lectern(hit) && held.is_some_and(|stack| self.is_lectern_book(stack))
     }
     /// `LecternBlock.useItemOn`: a book goes onto an empty lectern.
     pub(super) fn use_lectern(&mut self, pos: [i32; 3], held: Option<&ItemStack>) -> bool {
