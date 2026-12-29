@@ -774,18 +774,8 @@ impl Game<'_> {
             }
             return Ok((self.default_execute(pos, facing, stack), CLICK));
         }
-        let swallowable = self
-            .res
-            .items()
-            .item_tags
-            .get("minecraft:sulfur_cube_swallowable")
-            .is_some_and(|t| t.contains(&*stack.item));
-        if swallowable {
-            let front = offset(pos, facing);
-            if self.sulfur_cube_swallow(front, &stack) {
-                return Ok((shrink(stack), CLICK));
-            }
-            return Ok((self.default_execute(pos, facing, stack), CLICK));
+        if self.equip_sulfur_cube(offset(pos, facing), &stack) {
+            return Ok((shrink(stack), CLICK));
         }
         // 26.4: a spawn egg's dispense_behavior list is [spawn_mob]; with
         // ENTITY_DATA removed its type is null and the behavior chain fails
@@ -1275,13 +1265,13 @@ impl Game<'_> {
         stack: ItemStack,
     ) -> Result<Dispensed> {
         // `TypedEntityData.getType` null (`[!entity_data]`): SpawnMobDispenseBehavior
-        // fails, the chain ends and the stack stays with the failure event. Disallowed in
-        // Peaceful, the stack stays too.
+        // fails, the chain ends and the stack stays with the failure event. So it does
+        // for a type disallowed in Peaceful, which `EntityType.create` answers null.
         let Some(kind) = self.spawn_egg_type(&stack) else {
             return Ok((Some(stack), FAIL));
         };
         if self.ui.difficulty == 0 && !self.entity_allowed_in_peaceful(&kind) {
-            return Ok((Some(stack), CLICK));
+            return Ok((Some(stack), FAIL));
         }
         let front = offset(pos, facing);
         let Some(id) = self.spawn_mob_at(&kind, front, facing != Direction::Up) else {
@@ -1960,6 +1950,10 @@ impl Game<'_> {
             }
             return Ok((shrink(stack), CLICK));
         }
+        // The chain goes on with equip_sulfur_cube, then equip.
+        if self.equip_sulfur_cube(target, &stack) {
+            return Ok((shrink(stack), CLICK));
+        }
         let mut stack = stack;
         let equipped = self.dispense_equipment(pos, facing, &mut stack);
         Ok((
@@ -2147,6 +2141,10 @@ impl Game<'_> {
                 return Ok((shrink(stack), CLICK));
             }
             return Ok((Some(stack), FAIL));
+        }
+        // The chain goes on with equip_sulfur_cube, then drop_item.
+        if self.equip_sulfur_cube(target, &stack) {
+            return Ok((shrink(stack), CLICK));
         }
         Ok((self.default_execute(pos, facing, stack), CLICK))
     }
@@ -2697,6 +2695,15 @@ impl Game<'_> {
         }
         (Some(stack), FAIL)
     }
+    /// `EquipSulfurCubeDispenseBehavior.execute`: a block a sulfur cube may
+    /// swallow goes to the first one in `target` that takes it.
+    fn equip_sulfur_cube(&mut self, target: Pos, stack: &ItemStack) -> bool {
+        self.items()
+            .item_tags
+            .get("minecraft:sulfur_cube_swallowable")
+            .is_some_and(|t| t.contains(&*stack.item))
+            && self.sulfur_cube_swallow(target, stack)
+    }
     /// `SulfurCubeBlockDispenseItemBehavior.dispenseBlock`: the first sulfur
     /// cube in the block that `equipItem`s the stack swallows one.
     fn sulfur_cube_swallow(&mut self, target: Pos, stack: &ItemStack) -> bool {
@@ -2780,6 +2787,12 @@ impl Game<'_> {
             Some(Self::center(target)),
             1.0,
             1.0,
+        );
+        self.transform_copper_chest_neighbour(
+            [target.0, target.1, target.2],
+            state,
+            "wax_on",
+            None,
         );
         Ok((shrink(stack), CLICK))
     }

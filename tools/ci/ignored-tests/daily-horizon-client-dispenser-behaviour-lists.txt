@@ -1,0 +1,5 @@
+# Prepared-resource tests of vanilla's dispense behaviour lists.
+# PACKAGE TEST TARGET daily REASON; exact logical libtest identities, sorted.
+horizon-client game::dispenser::tests::a_dispensed_honeycomb_marks_both_halves_of_a_double_copper_chest lib daily resources
+horizon-client game::dispenser::tests::a_hostile_spawn_egg_fails_in_a_dispenser_on_peaceful lib daily resources
+horizon-client game::dispenser::tests::glowstone_and_a_carved_pumpkin_feed_a_sulfur_cube lib daily resources

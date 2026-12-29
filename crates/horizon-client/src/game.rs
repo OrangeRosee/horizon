@@ -7737,7 +7737,7 @@ impl Game<'_> {
         }
         self.post_block_game_event("minecraft:block_change", pos, self.sculk_actor(), Some(new));
         if transform_type == "copper_chest" {
-            self.transform_copper_chest_neighbour(pos, old, &particle);
+            self.transform_copper_chest_neighbour(pos, old, &particle, self.sculk_actor());
         }
         Ok(true)
     }
@@ -7753,6 +7753,7 @@ impl Game<'_> {
         pos: [i32; 3],
         old: BlockStateId,
         particle: &str,
+        actor: Option<horizon_client::mobs::Who>,
     ) {
         let id = old;
         let old = self.pack.assets.registry.state(id).cloned();
@@ -7789,12 +7790,7 @@ impl Game<'_> {
         };
         let neighbour = [pos[0] + dx, pos[1], pos[2] + dz];
         let state = self.world.block(neighbour[0], neighbour[1], neighbour[2]);
-        self.post_block_game_event(
-            "minecraft:block_change",
-            neighbour,
-            self.sculk_actor(),
-            Some(state),
-        );
+        self.post_block_game_event("minecraft:block_change", neighbour, actor, Some(state));
         self.transform_particle(particle, neighbour);
     }
     fn set_state_named(&mut self, pos: [i32; 3], name: &str, keep: &[&str]) -> Result<bool> {
