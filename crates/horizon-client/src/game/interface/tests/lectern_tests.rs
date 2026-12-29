@@ -3,7 +3,7 @@
 //! `LecternBlockEntity.onBookItemRemove`).
 use super::super::game_tests::tests::server_game;
 use super::Game;
-use crate::game::{Hit, sculk::TEST_POSTED_EVENTS};
+use crate::game::{Hand, Hit, sculk::TEST_POSTED_EVENTS};
 use horizon_client::{
     containers::{BlockEntity, Lectern},
     items::ItemStack,
@@ -146,6 +146,30 @@ fn a_book_going_on_or_off_posts_one_block_change() {
     );
     assert_eq!(state_at(&game, [8, 64, 8]).0, "false");
     record_events(false);
+}
+
+/// `LecternBlock.useItemOn`: an empty main hand passes on a lectern without a
+/// book, so the off hand's book goes on. Any other item in the main hand ends
+/// the click there.
+#[test]
+#[ignore = "daily"]
+fn an_off_hand_book_goes_onto_an_empty_lectern() {
+    let mut resources = None;
+    let mut game = server_game(&mut resources);
+    game.set_mode_id(0);
+    let pos = [8, 64, 8];
+    lectern(&mut game, pos, false, None);
+    game.offhand = Some(ItemStack::new("minecraft:written_book", 1));
+
+    *game.held_mut() = Some(ItemStack::new("minecraft:stick", 1));
+    assert!(game.use_hand(Some(&click(pos))).unwrap());
+    assert_eq!(state_at(&game, pos).0, "false");
+
+    *game.held_mut() = None;
+    assert!(!game.use_hand(Some(&click(pos))).unwrap());
+    assert!(game.with_hand(Hand::Off, |g| g.use_hand(Some(&click(pos))).unwrap()));
+    assert_eq!(state_at(&game, pos).0, "true");
+    assert!(game.offhand.is_none(), "the book left the off hand");
 }
 
 /// `LecternBlock.placeBook` -> `resetBookState(true)`: a book onto a lectern

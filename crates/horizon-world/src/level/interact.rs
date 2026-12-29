@@ -438,6 +438,9 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                         Pass
                     }
                 }
+                // LecternBlock.useWithoutItem: without a book there is no menu,
+                // and the click is used up without a swing.
+                Class::Lectern if !table.bool(state, p.has_book) => Consume,
                 Class::AbstractFurnace
                 | Class::Anvil
                 | Class::Barrel
@@ -937,6 +940,14 @@ impl Behaviours {
         if item == Some("minecraft:bone_meal")
             && self.data(state).chain.contains(&Class::SweetBerryBush)
             && self.table.int(state, self.props.age) < 3
+        {
+            return Some(InteractionResult::Pass);
+        }
+        // LecternBlock.useItemOn: an empty hand passes on a lectern without a
+        // book, so the off hand's turn comes.
+        if item.is_none()
+            && self.data(state).is(Class::Lectern)
+            && !self.table.bool(state, self.props.has_book)
         {
             return Some(InteractionResult::Pass);
         }

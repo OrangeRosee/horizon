@@ -456,9 +456,6 @@ impl Game<'_> {
         (Target::Block { breakable, takes }, Some(hit), picked)
     }
 
-    /// The block keeps the click and nothing happens, so neither it nor the item gets a row:
-    /// `InteractionResult.CONSUME`, which an empty lectern also returns for anything but a book
-    /// (`LecternBlock.useWithoutItem`; `ItemTags.LECTERN_BOOKS`).
     /// Whether a click on a block now would count as sneaking: the sneak bit the server last
     /// heard, as the click itself reads it (`interaction_prediction.rs`), so the row matches LT
     /// even in the tick a sneak starts or ends.
@@ -470,6 +467,8 @@ impl Game<'_> {
         }
     }
 
+    /// The block keeps the click and nothing happens, so neither it nor the item gets a row:
+    /// `InteractionResult.CONSUME`.
     fn pad_guide_click_swallowed(
         &mut self,
         hit: &super::super::Hit,
@@ -479,13 +478,7 @@ impl Game<'_> {
         if self.pad_guide_click_sneaks() && hands_full {
             return false;
         }
-        let book = held.is_some_and(|s| {
-            matches!(
-                &*s.item,
-                "minecraft:written_book" | "minecraft:writable_book"
-            )
-        });
-        (self.block_is_empty_lectern(hit) && !book) || self.block_swallows_click(hit, held)
+        self.block_swallows_click(hit, held)
     }
 
     /// A redstone conductor on the block, which keeps an ender chest shut.

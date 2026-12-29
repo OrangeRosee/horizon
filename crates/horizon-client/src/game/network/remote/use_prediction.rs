@@ -132,6 +132,12 @@ impl Game<'_> {
         if self.composter_takes(hit.pos, held) {
             return (InteractionResult::Success, DryUse::default());
         }
+        // LecternBlock.useItemOn: either hand's book on an empty lectern is
+        // SUCCESS on the client too (only the server puts it on), so the book
+        // is not opened to read as well.
+        if self.lectern_takes(hit.pos, held) {
+            return (InteractionResult::Success, DryUse::default());
+        }
         self.remote_block_template_hand_body(hand, hit, held, false)
     }
 
