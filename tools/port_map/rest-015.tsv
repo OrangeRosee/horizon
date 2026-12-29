@@ -21,7 +21,7 @@ FunctionCommand.getArgumentTag	inline	crates/horizon-client/src/game/administrat
 FunctionCommand.queueFunctions	inline	crates/horizon-client/src/game/administration/functions.rs::Game::cmd_function	no-return path runs in cmd_function; return path goes through run_return_run
 FunctionCommand.instantiateAndQueueFunctions	port	crates/horizon-client/src/game/administration/functions.rs::Game::run_function	instantiates with arguments and runs; instantiation failure reported
 FunctionCommand.decorateOutputIfNeeded	inline	crates/horizon-client/src/game/administration/functions.rs::Game::cmd_function	per-function result feedback for explicit values and return fail (zero); failure callback remains false/0 and no-return functions stay silent; command-exec function return feedback controls
-FunctionCommand.queueFunctionsAsReturn	port	crates/horizon-client/src/game/administration/commands/execute.rs::Game::run_return_run	gap: minor: several functions under 'return run' return their sum; vanilla hands each result to the frame
+FunctionCommand.queueFunctionsAsReturn	port	crates/horizon-client/src/game/administration/commands/execute.rs::Game::run_return_run	under 'return run' the first function that returns ends the tag and the frame; none returning fails the frame
 FunctionCommand.queueFunctionsNoReturn	inline	crates/horizon-client/src/game/administration/functions.rs::Game::cmd_function	sums results into the caller's callback
 GameModeCommand.register	port	crates/horizon-command/src/vanilla.rs::registered	gamemode literal with gamemode and target arguments
 GameModeCommand.setMode	port	crates/horizon-client/src/game/administration/commands/mod.rs::Game::cmd_gamemode	sets each target's mode and counts changes
@@ -107,7 +107,7 @@ ReloadCommand.discoverNewPacks	port	crates/horizon-client/src/game/administratio
 ReloadCommand.register	port	crates/horizon-command/src/tree_misc.rs::register	reload literal
 ReloadCommand.reloadPacks	port	crates/horizon-client/src/game/administration/functions.rs::Game::apply_pack_change	no message of its own; the content tables are reloaded with the functions
 ReturnCommand.ReturnFailCustomExecutor.run	port	crates/horizon-client/src/game/administration/functions.rs::Game::cmd_return	return fail branch: finish_return with no value
-ReturnCommand.ReturnFromCommandCustomModifier.apply	port	crates/horizon-client/src/game/administration/commands/execute.rs::Game::run_return_run	return run: the command's result becomes the frame's return
+ReturnCommand.ReturnFromCommandCustomModifier.apply	port	crates/horizon-client/src/game/administration/commands/execute.rs::Game::run_return_run	return run: the first source's result becomes the frame's return, and no source left for the command fails it
 ReturnCommand.ReturnValueCustomExecutor.run	port	crates/horizon-client/src/game/administration/functions.rs::Game::cmd_return	return value branch: finish_return with the value
 RideCommand.mount	port	crates/horizon-client/src/game/administration/commands/world_cmds.rs::Game::cmd_ride	mount branch with already-riding, player and loop checks
 RideCommand.dismount	port	crates/horizon-client/src/game/administration/commands/world_cmds.rs::Game::cmd_ride	dismount branch
