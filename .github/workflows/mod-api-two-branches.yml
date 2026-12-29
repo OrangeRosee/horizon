@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        commit: [276d2b9689ad0800e2fc7fceb61c6b2914cd8d11]
+        commit: [e00003888a8e4c8f1b2ac9c01b1343fe05d362ab, e14387231b8192d1d5a4e752d7a7dc4794d4cdcd]
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
