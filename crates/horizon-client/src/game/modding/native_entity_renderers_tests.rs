@@ -424,10 +424,15 @@ fn in_scene(test: &str, check: impl FnOnce(&mut Game<'_>, &Scene)) {
         return;
     }
     use mod_api::{Hooks, RegisterEntityRenderersEvent, RegistrationContext};
+    assert!(horizon_client::lan::tracking::register_templates([(
+        "ruby:quarrel".into(),
+        "minecraft:arrow".into()
+    ),]));
     assert!(horizon_client::projectiles::register_thrown_types([
         ("ruby:bolt".into(), "minecraft:snowball".into(), 0.0),
         ("ruby:dart".into(), "minecraft:snowball".into(), 0.0),
         ("ruby:spike".into(), "minecraft:snowball".into(), 0.0),
+        ("ruby:quarrel".into(), "ruby:shaft".into(), 0.0),
     ]));
     let scene = Scene {
         first: Raised::new(100.0),
@@ -456,6 +461,9 @@ fn in_scene(test: &str, check: impl FnOnce(&mut Game<'_>, &Scene)) {
         ) {
             event.renderers.register("ruby:bolt".into(), self.0.clone());
             event.renderers.register("ruby:bolt".into(), self.1.clone());
+            event
+                .renderers
+                .register("ruby:quarrel".into(), self.1.clone());
             event
                 .renderers
                 .register("minecraft:oak_boat".into(), self.2.clone());
@@ -490,6 +498,36 @@ fn in_scene(test: &str, check: impl FnOnce(&mut Game<'_>, &Scene)) {
             check(game, &scene);
         });
     });
+}
+
+#[test]
+#[ignore = "daily"]
+fn content_arrow_draws_its_renderer_on_a_remote_client() {
+    in_scene(
+        "content_arrow_draws_its_renderer_on_a_remote_client",
+        |game, scene| {
+            let packet = horizon_protocol::packets::play::AddEntity {
+                id: 90,
+                uuid: 90,
+                kind: 0,
+                position: FEET,
+                velocity: [0.0, 0.0, 1.0],
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 0,
+            };
+            assert!(game.spawn_remote_projectile("ruby:quarrel", &packet, (0.0, 0.0)));
+            let shot = &game.creatures.projectiles[0];
+            assert!(shot.is_arrow());
+            assert_eq!(shot.entity_type(), "ruby:quarrel");
+            let mut out = Vec::new();
+            game.joined_geometry(CAMERA, 1.0, None, &mut out, &mut Vec::new());
+            assert!(scene.second.drew());
+            assert_eq!(out.len(), 4);
+            assert!(out.iter().all(|v| (200.0..=201.0).contains(&above(v))));
+        },
+    );
 }
 
 #[test]

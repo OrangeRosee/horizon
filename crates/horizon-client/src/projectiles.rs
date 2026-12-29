@@ -139,9 +139,17 @@ pub fn thrown_types() -> &'static [ThrownType] {
 /// the same.
 #[cfg(test)]
 pub(crate) fn register_test_types() {
-    let _ = register_thrown_types([("ruby:bolt".into(), "ruby:gem".into(), 2.0)]);
+    let _ = register_thrown_types([
+        ("ruby:bolt".into(), "ruby:gem".into(), 2.0),
+        ("ruby:quarrel".into(), "ruby:shaft".into(), 0.0),
+        ("ruby:first".into(), "ruby:ambiguous".into(), 0.0),
+        ("ruby:second".into(), "ruby:ambiguous".into(), 0.0),
+    ]);
     let _ = crate::lan::tracking::register_templates([
         ("ruby:bolt".into(), "minecraft:snowball".into()),
+        ("ruby:quarrel".into(), "minecraft:arrow".into()),
+        ("ruby:first".into(), "minecraft:arrow".into()),
+        ("ruby:second".into(), "minecraft:arrow".into()),
         ("ruby:hound".into(), "minecraft:wolf".into()),
         ("ruby:macaw".into(), "minecraft:parrot".into()),
         ("ruby:tabby".into(), "minecraft:cat".into()),

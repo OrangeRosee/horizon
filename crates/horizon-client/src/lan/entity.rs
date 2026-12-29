@@ -3208,6 +3208,22 @@ mod tests {
     }
 
     #[test]
+    fn content_arrow_tracks_rotation_and_position_like_its_template() {
+        crate::projectiles::register_test_types();
+        let mut e = state(0.0);
+        e.kind = "ruby:quarrel".into();
+        assert_eq!(
+            crate::lan::tracking::settings(&e.kind),
+            crate::lan::tracking::settings("minecraft:arrow")
+        );
+        let mut s = added(&e);
+        assert!(matches!(
+            changes(&mut s, &e)[..],
+            [play::Clientbound::MoveEntityPosRot(_)]
+        ));
+    }
+
+    #[test]
     fn arrows_send_position_and_rotation_every_update() {
         let mut e = state(0.0);
         e.kind = "minecraft:arrow".into();

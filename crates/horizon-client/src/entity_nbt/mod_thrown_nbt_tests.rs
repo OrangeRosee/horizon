@@ -1,6 +1,60 @@
 use super::*;
 
 #[test]
+fn content_arrow_keeps_its_type_and_pickup_across_a_save() {
+    use crate::arrows::Touch;
+    use crate::items::ItemStack;
+    crate::projectiles::register_test_types();
+    let tag = summoned(
+        "ruby:quarrel",
+        &[("inGround", Tag::Byte(1)), ("pickup", Tag::Byte(1))],
+    );
+    let (p, _) = arrow_from_nbt(&tag, None, |_| None).unwrap();
+    assert_eq!(p.entity_type(), "ruby:quarrel");
+    assert!(throwable_from_nbt(&tag, None).is_none());
+    let saved = arrow_to_nbt(&p, [2; 4], None, None, None).unwrap();
+    assert_eq!(kind(&saved).as_deref(), Some("ruby:quarrel"));
+    let (loaded, _) = arrow_from_nbt(&saved, None, |_| None).unwrap();
+    assert_eq!(loaded.entity_type(), "ruby:quarrel");
+    assert_eq!(
+        loaded.arrow.unwrap().player_touch(false),
+        Touch::Give(ItemStack::new("ruby:shaft", 1))
+    );
+
+    // The saved entity id wins over a pickup stack that happens to be mod ammo.
+    let plain = summoned(
+        "minecraft:arrow",
+        &[("item", saved.get("item").unwrap().clone())],
+    );
+    assert_eq!(
+        arrow_from_nbt(&plain, None, |_| None)
+            .unwrap()
+            .0
+            .entity_type(),
+        "minecraft:arrow"
+    );
+}
+
+#[test]
+fn content_arrow_binding_does_not_hijack_other_shots_or_allow_throwing_ammo() {
+    use crate::items::ItemStack;
+    crate::projectiles::register_test_types();
+    assert!(crate::projectiles::thrown_by_item("ruby:shaft").is_none());
+    for (item, expected) in [
+        ("ruby:shaft", "ruby:quarrel"),
+        ("ruby:ambiguous", "minecraft:arrow"),
+        ("ruby:unknown", "minecraft:arrow"),
+        ("ruby:gem", "minecraft:arrow"),
+        ("minecraft:arrow", "minecraft:arrow"),
+        ("minecraft:spectral_arrow", "minecraft:spectral_arrow"),
+    ] {
+        let (mut p, _) = arrow_from_nbt(&summoned("minecraft:arrow", &[]), None, |_| None).unwrap();
+        p.set_arrow_item(&ItemStack::new(item, 1));
+        assert_eq!(p.entity_type(), expected, "{item}");
+    }
+}
+
+#[test]
 fn a_mod_thrown_type_saves_its_id_and_item_and_loads_back() {
     crate::projectiles::register_test_types();
     let bolt = crate::projectiles::thrown_type("ruby:bolt").unwrap();

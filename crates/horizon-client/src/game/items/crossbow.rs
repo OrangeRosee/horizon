@@ -706,6 +706,52 @@ mod tests {
         (game, [p.x, p.y, p.z])
     }
 
+    #[test]
+    #[ignore = "daily"]
+    fn content_arrow_fires_from_a_bow_and_a_loaded_crossbow() {
+        use horizon_client::{lan::tracking, projectiles};
+        assert!(tracking::register_templates([(
+            "ruby:quarrel".into(),
+            ARROW.into()
+        )]));
+        assert!(projectiles::register_thrown_types([(
+            "ruby:quarrel".into(),
+            "ruby:shaft".into(),
+            0.0
+        )]));
+        let root = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
+        let mut resources = None;
+        let (mut game, _) = game_with_player(&mut resources, &root);
+        let mut items = game.items().clone();
+        items
+            .item_tags
+            .entry("minecraft:arrows".into())
+            .or_default()
+            .insert("ruby:shaft".into());
+        game.server_items = Some(std::sync::Arc::new(items));
+        let ammo = ItemStack::new("ruby:shaft", 1);
+        let bow = ItemStack::new("minecraft:bow", 1);
+        *game.held_mut() = Some(bow.clone());
+        game.inventory[5] = Some(ammo.clone());
+        game.release_bow(&bow, 20);
+        assert_eq!(game.creatures.projectiles.len(), 1);
+        let mut crossbow = ItemStack::new(CROSSBOW, 1);
+        crossbow.enchant("minecraft:flame", 1);
+        crossbow.data_mut().charged = vec![ammo, ItemStack::new(ARROW, 1)];
+        *game.held_mut() = Some(crossbow);
+        game.shoot_crossbow();
+        let shots = &game.creatures.projectiles;
+        assert_eq!(shots.len(), 3);
+        for shot in &shots[..2] {
+            assert_eq!(shot.entity_type(), "ruby:quarrel");
+            let arrow = shot.arrow.as_ref().unwrap();
+            assert_eq!(&*arrow.pickup_item.item, "ruby:shaft");
+            assert!(shot.velocity.length_squared() > 0.0);
+        }
+        assert_eq!(shots[1].arrow.as_ref().unwrap().fire_ticks, 2000);
+        assert_eq!(shots[2].entity_type(), ARROW);
+    }
+
     /// `BowItem.releaseUsing` and `CrossbowItem.performShooting` play the shot
     /// with no player at the shooter's `getX/Y/Z`, the feet. At the eye, a
     /// source a few cm from the listener pans hard to one ear while strafing

@@ -4025,6 +4025,38 @@ capabilities = ["registries"]
     }
 
     #[test]
+    fn content_arrow_requires_a_unique_item_from_its_own_mod() {
+        let item = ("data/ruby/horizon/item/bolt.json", ITEM);
+        let entity = "data/ruby/horizon/entity_type/quarrel.json";
+        let decl: &[u8] = br#"{"template":"minecraft:arrow","item":"ruby:bolt"}"#;
+        let content = hmod("arrow", MANIFEST_TEXT, &[item, (entity, decl)]).unwrap();
+        let ty = &content.entity_types[0];
+        assert_eq!(ty.id, "ruby:quarrel");
+        assert_eq!(ty.template, "minecraft:arrow");
+        assert_eq!(ty.item.as_deref(), Some("ruby:bolt"));
+        for bad in ["minecraft:arrow", "ruby:missing"] {
+            let json = format!(r#"{{"template":"minecraft:arrow","item":"{bad}"}}"#);
+            assert!(
+                hmod(
+                    "unknown-ammo",
+                    MANIFEST_TEXT,
+                    &[item, (entity, json.as_bytes())]
+                )
+                .is_err()
+            );
+        }
+        let other = "data/ruby/horizon/entity_type/other.json";
+        assert!(
+            hmod(
+                "ambiguous-ammo",
+                MANIFEST_TEXT,
+                &[item, (entity, decl), (other, decl)]
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn entity_types_copy_a_throwable_and_name_its_item() {
         let files: &[(&str, &[u8])] = &[
             ("data/ruby/horizon/item/gem.json", ITEM),

@@ -1,0 +1,2 @@
+horizon-client game::crossbow::tests::content_arrow_fires_from_a_bow_and_a_loaded_crossbow lib daily resources
+horizon-client game::native_entity_renderers_tests::content_arrow_draws_its_renderer_on_a_remote_client lib daily child-process
