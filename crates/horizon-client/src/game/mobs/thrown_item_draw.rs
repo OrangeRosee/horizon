@@ -32,7 +32,11 @@ impl Game<'_> {
         packed: u32,
         out: &mut Vec<Vertex>,
     ) -> bool {
-        if let ProjectileKind::Thrown(t) = &a.kind
+        let content = match &a.kind {
+            ProjectileKind::Thrown(t) => Some(*t),
+            _ => a.content_arrow_type(),
+        };
+        if let Some(t) = content
             && let Some(resolved) = super::native_entity_renderers::thrown_renderer(t)
         {
             let partial = alpha as f32;

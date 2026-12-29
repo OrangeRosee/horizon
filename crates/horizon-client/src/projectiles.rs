@@ -98,8 +98,8 @@ pub fn start_falling_velocity(
     Vec3::new(velocity.x * x, velocity.y * y, velocity.z * z)
 }
 
-/// a content mod's thrown item projectile, a copy of `Snowball` that deals
-/// `damage` and flies as its `item`.
+/// An item-bound projectile declared by a content mod. Arrows share the
+/// renderer slots with thrown items but carry their own `ArrowState`.
 #[derive(Debug, PartialEq)]
 pub struct ThrownType {
     /// `<mod id>:<path>`.
@@ -109,9 +109,9 @@ pub struct ThrownType {
     /// its index in [`thrown_types`]: the slot a per-type table keeps it under.
     pub slot: usize,
 }
-/// the thrown types content mods declare, in registry order.
+/// The item-bound projectile types content mods declare, in registry order.
 static THROWN_TYPES: std::sync::OnceLock<Vec<ThrownType>> = std::sync::OnceLock::new();
-/// registers the content mods' thrown types, `(id, item, damage)`, a list
+/// Registers the content mods' projectiles, `(id, item, damage)`, a list
 /// set once per process (false when it already was).
 pub fn register_thrown_types(types: impl IntoIterator<Item = (String, String, f32)>) -> bool {
     if THROWN_TYPES.get().is_some() {
@@ -129,7 +129,7 @@ pub fn register_thrown_types(types: impl IntoIterator<Item = (String, String, f3
         });
     THROWN_TYPES.set(types.collect()).is_ok()
 }
-/// the content mods' thrown types, in registry order.
+/// All declared projectile types in renderer slot order, including arrows.
 pub fn thrown_types() -> &'static [ThrownType] {
     THROWN_TYPES.get().map_or(&[], Vec::as_slice)
 }
@@ -159,13 +159,44 @@ pub(crate) fn register_test_types() {
 #[cold]
 #[inline(never)]
 pub fn thrown_type(id: &str) -> Option<&'static ThrownType> {
-    thrown_types().iter().find(|t| t.id == id)
+    thrown_types().iter().find(|t| t.id == id && !t.is_arrow())
 }
 /// the mod type `item` throws (the first in registry order).
 #[cold]
 #[inline(never)]
 pub fn thrown_by_item(item: &str) -> Option<&'static ThrownType> {
-    thrown_types().iter().find(|t| t.item == item)
+    thrown_types()
+        .iter()
+        .find(|t| t.item == item && !t.is_arrow())
+}
+
+impl ThrownType {
+    fn is_arrow(&self) -> bool {
+        crate::lan::tracking::template(self.id) == Some("minecraft:arrow")
+    }
+}
+
+/// A saved or tracked arrow is identified by its entity id, even if a
+/// command has since changed the stack the player can pick up.
+pub fn content_arrow(id: &str) -> Option<&'static ThrownType> {
+    if id.starts_with("minecraft:") {
+        return None;
+    }
+    thrown_types().iter().find(|t| t.id == id && t.is_arrow())
+}
+
+pub fn is_arrow_entity(id: &str) -> bool {
+    matches!(id, "minecraft:arrow" | "minecraft:spectral_arrow") || content_arrow(id).is_some()
+}
+
+/// Only an unambiguous binding may select a different type at fire time.
+pub(crate) fn arrow_for_ammo(item: &str) -> Option<&'static ThrownType> {
+    if item.starts_with("minecraft:") {
+        return None;
+    }
+    let mut candidates = thrown_types().iter().filter(|t| t.item == item);
+    let ty = candidates.next()?;
+    (candidates.next().is_none() && ty.is_arrow()).then_some(ty)
 }
 
 /// The blocks `Entity.checkInsideBlocks` visits for a move from `from` to `to`
@@ -1316,16 +1347,23 @@ impl Projectile {
         let ProjectileKind::Arrow { effect, .. } = &self.kind else {
             return false;
         };
+        if self.content_arrow_type().is_some() {
+            return false;
+        }
         effect.is_some_and(|(id, _)| id == "minecraft:glowing")
             || self
                 .arrow
                 .as_ref()
                 .is_some_and(|a| a.spectral || &*a.pickup_item.item == "minecraft:spectral_arrow")
     }
-    /// Its entity type id (`minecraft:spectral_arrow` for a spectral arrow,
-    /// else its kind's id).
+    pub fn content_arrow_type(&self) -> Option<&'static ThrownType> {
+        self.arrow.as_ref()?.content_type
+    }
+    /// Its entity type id, including the specific type of a fired arrow.
     pub fn entity_type(&self) -> &'static str {
-        if self.is_spectral_arrow() {
+        if let Some(t) = self.content_arrow_type() {
+            t.id
+        } else if self.is_spectral_arrow() {
             "minecraft:spectral_arrow"
         } else {
             self.kind.id()

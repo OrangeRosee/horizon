@@ -3580,8 +3580,9 @@ pub fn arrow_to_nbt(
         return None;
     };
     let base = Base {
-        // A spectral arrow is its own entity type.
-        id: if a.is_spectral_type() {
+        id: if let Some(t) = a.content_type {
+            t.id
+        } else if a.is_spectral_type() {
             "minecraft:spectral_arrow"
         } else {
             "minecraft:arrow"
@@ -3657,8 +3658,12 @@ pub fn arrow_from_nbt(
     let owner = uuid_from_tag(tag.get("Owner"));
     let from_player = player.is_some() && owner == player;
     // `getDefaultPickupItem`: a `SpectralArrow` is picked up as its own item.
-    let spectral = kind(tag).as_deref() == Some("minecraft:spectral_arrow");
-    let default_item = if spectral {
+    let id = kind(tag);
+    let spectral = id.as_deref() == Some("minecraft:spectral_arrow");
+    let content_type = id.as_deref().and_then(crate::projectiles::content_arrow);
+    let default_item = if let Some(t) = content_type {
+        t.item
+    } else if spectral {
         "minecraft:spectral_arrow"
     } else {
         "minecraft:arrow"
@@ -3693,6 +3698,7 @@ pub fn arrow_from_nbt(
         .get("can_break")
         .and_then(crate::projectiles::can_break_predicate);
     a.spectral = spectral;
+    a.content_type = content_type;
     // `SpectralArrow.readAdditionalSaveData`: absent Duration defaults to 200.
     if spectral {
         a.read_spectral_duration(tag);

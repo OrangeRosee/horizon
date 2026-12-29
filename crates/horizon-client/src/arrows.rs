@@ -234,6 +234,8 @@ pub struct ArrowState {
     pub pickup: Pickup,
     /// Its entity type is `SpectralArrow` (the type is its own, not the pickup item's).
     pub spectral: bool,
+    /// Selected once from the ammunition or from the saved/tracked entity id.
+    pub content_type: Option<&'static crate::projectiles::ThrownType>,
     /// `SpectralArrow` saved duration; its constructor default is 200.
     pub spectral_duration: i32,
     /// `pickupItemStack`: what picking the arrow up gives.
@@ -388,6 +390,7 @@ impl ArrowState {
             last_state: None,
             pickup: Pickup::Disallowed,
             spectral: false,
+            content_type: None,
             spectral_duration: 200,
             pickup_item: crate::items::ItemStack::new("minecraft:arrow", 1),
             fired_from_weapon: None,
@@ -440,6 +443,7 @@ impl ArrowState {
     /// makes the arrow CREATIVE_ONLY; vanilla takes the component off the
     /// stack it was given, not its copy, so the item keeps it.
     pub fn set_item(&mut self, item: &crate::items::ItemStack) {
+        self.content_type = crate::projectiles::arrow_for_ammo(&item.item);
         self.pickup_item = item.clone();
         if item.data().and_then(|d| d.other(INTANGIBLE)).is_some() {
             self.pickup = Pickup::CreativeOnly;

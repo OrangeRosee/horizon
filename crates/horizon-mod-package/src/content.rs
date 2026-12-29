@@ -1290,10 +1290,11 @@ pub const DYE_COLORS: [&str; 16] = [
 ];
 
 /// the vanilla entity types a mod's type may copy: thrown item
-/// projectiles (`ThrowableItemProjectile`), then living mobs
+/// projectiles (`ThrowableItemProjectile`), arrows, then living mobs
 /// ([`LIVING_TEMPLATES`]).
-pub const ENTITY_TEMPLATES: [&str; 47] = [
+pub const ENTITY_TEMPLATES: [&str; 48] = [
     "minecraft:snowball",
+    "minecraft:arrow",
     "minecraft:blaze",
     "minecraft:bogged",
     "minecraft:breeze",
@@ -2377,6 +2378,11 @@ impl Content {
                 ));
             }
             file.validate_thrown_attachments_and_sounds(&name)?;
+            if file.template == "minecraft:arrow" && file.damage != 0.0 {
+                return Err(format!(
+                    "{name}: arrows use the weapon's damage, not thrown damage"
+                ));
+            }
             let Some(item) = &file.item else {
                 return Err(format!(
                     "{name}: a thrown type names the item that throws it"

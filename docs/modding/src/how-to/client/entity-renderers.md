@@ -137,7 +137,9 @@ Registered renderers draw two routes:
 
 - content-defined thrown types: a `data/<id>/horizon/entity_type/<name>.json` using the
   `minecraft:snowball` template ([content mods](../content-mods.md)) draws the renderer's geometry
-  instead of its flying item. Without a renderer, it draws its item;
+  instead of its flying item. Without a renderer, it draws its item. A content arrow using
+  `minecraft:arrow` also accepts a renderer under its own entity id and otherwise uses
+  the usual arrow model;
 - living types drawn as mobs, vanilla's (`minecraft:zombie`) and the content mods' living types: the
   renderer draws instead of the model and its vanilla layers.
 

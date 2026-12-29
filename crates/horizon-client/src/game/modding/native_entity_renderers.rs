@@ -5,8 +5,8 @@
 //! The renderer draws through the shared drawing boundary (`BlockEntityDrawContext`) for native and
 //! wasm mods alike.
 //!
-//! The routes that read the table so far: the content mods' thrown types
-//! (`ProjectileKind::Thrown`, by [`ThrownType::slot`]), the living types drawn as mobs (by
+//! The routes that read the table so far: the content mods' thrown items and arrows
+//! (by [`ThrownType::slot`]), the living types drawn as mobs (by
 //! their shared `MobType`, which the game's types never replace while it runs), item frames
 //! (`minecraft:item_frame` and `minecraft:glow_item_frame`), whose renderer draws in place of the
 //! built-in model and layers, primed TNT (`minecraft:tnt`), experience orbs

@@ -306,10 +306,7 @@ impl Extend<EntityState> for States {
 
 /// `AbstractArrow`: every update sends its position and rotation.
 fn is_arrow(kind: &str) -> bool {
-    matches!(
-        kind,
-        "minecraft:arrow" | "minecraft:spectral_arrow" | "minecraft:trident"
-    )
+    kind == "minecraft:trident" || crate::projectiles::is_arrow_entity(kind)
 }
 
 /// `LivingEntity.isFallFlying`: bit 7 of `DATA_SHARED_FLAGS_ID`, which only

@@ -99,7 +99,7 @@ pub(super) fn cloud_client_tick(
 /// The projectile a type id names, as Horizon models it.
 fn projectile_kind(kind: &str) -> Option<ProjectileKind> {
     Some(match kind {
-        "minecraft:arrow" | "minecraft:spectral_arrow" => ProjectileKind::Arrow {
+        id if horizon_client::projectiles::is_arrow_entity(id) => ProjectileKind::Arrow {
             base_damage: 2.0,
             critical: false,
             effect: None,
@@ -516,6 +516,12 @@ impl Game<'_> {
                         .llama_spit_burst(position, [velocity.x, velocity.y, velocity.z]);
                 }
                 let mut p = Projectile::new(k, at, None);
+                if let Some(a) = p.arrow.as_mut()
+                    && let Some(t) = horizon_client::projectiles::content_arrow(kind)
+                {
+                    a.content_type = Some(t);
+                    a.pickup_item = ItemStack::new(t.item, 1);
+                }
                 // SpectralArrow: its own type; its pickup item says so.
                 if kind == "minecraft:spectral_arrow"
                     && let Some(a) = p.arrow.as_mut()

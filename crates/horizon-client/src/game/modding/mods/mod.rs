@@ -1671,7 +1671,7 @@ fn register_potions(
 }
 
 /// the mods' entity types' templates, which the tracker reads their settings
-/// from, and their thrown types, as their mob effects: set once, from the
+/// from, and their item-bound projectiles, as their mob effects: set once, from the
 /// startup root. Living types are mobs, loaded with vanilla's from the
 /// content root's `entity-types.json`.
 fn register_entity_types(mods: &[horizon_client::mod_content::ContentMod]) {
@@ -1693,8 +1693,10 @@ fn register_entity_types(mods: &[horizon_client::mod_content::ContentMod]) {
     let thrown_changed = !set
         && projectiles::thrown_types()
             .iter()
-            .map(|t| t.id)
-            .ne(types.iter().map(|t| t.id.as_str()));
+            .map(|t| (t.id, t.item))
+            .ne(types
+                .iter()
+                .filter_map(|t| Some((t.id.as_str(), t.item.as_deref()?))));
     if templates_changed || thrown_changed {
         log::warn!("Horizon: the mods' entity types changed; restart the game to use them");
     }

@@ -3104,7 +3104,7 @@ impl Entity for Projectile {
         transferred: &mut Option<super::entity_initialization::TransferredEntityState>,
     ) -> Result<(), Tag> {
         match kind {
-            "minecraft:arrow" | "minecraft:spectral_arrow" => {
+            id if horizon_client::projectiles::is_arrow_entity(id) => {
                 load_with_transfer!(
                     game,
                     transferred,

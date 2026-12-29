@@ -929,7 +929,7 @@ gunpowder and dragon's breath need their own to make the splash and lingering po
 ```
 
 A mod entity type is declared in `data/<id>/horizon/entity_type/<name>.json`. It copies a vanilla type:
-`minecraft:snowball`, a thrown item projectile, or a living mob (below). A thrown type's `item` is one of the mod's own
+`minecraft:snowball`, `minecraft:arrow`, or a living mob (below). A thrown type's `item` is one of the mod's own
 items (one type per item), and `damage` (0 by default) is what a hit deals to anything it hits, as `thrown` damage from
 the thrower (the snowball's 3 to blazes is not copied):
 
@@ -945,6 +945,26 @@ mod registers a renderer for it ([entity renderers](client/entity-renderers.md))
 chunk, `/summon <id>:<name>` makes one, and it has its template's row in `entity-types.json`, with `template` naming
 it. A world opened without the
 mod keeps the saved ones as they are, frozen in place. A dispenser does not throw it.
+
+To fire a mod's item from a bow or crossbow, add the item to the `minecraft:arrows` item tag.
+For example, declare `ruby:quarrel` in `data/ruby/horizon/entity_type/quarrel.json` and give it
+the mod's own `ruby:bolt` ammunition.
+
+```json
+{ "template": "minecraft:arrow", "item": "ruby:bolt" }
+```
+
+In `data/minecraft/tags/item/arrows.json`, append the ammunition to the existing tag.
+
+```json
+{ "values": ["ruby:bolt"] }
+```
+
+The projectile uses the arrow model, flight, weapon enchantments, effects and pickup rules.
+Omit the snowball's `damage` field. The ammunition stays on the arrow for pickup and the
+entity keeps its own id on disk and over the network. A client mod can register an
+[entity renderer](client/entity-renderers.md) for `ruby:quarrel`. Each item may name only
+one projectile. A tag entry alone does not declare a new entity type.
 
 A code mod can launch a thrown type with
 `host.spawn_projectile_from_rotation(owner, &entity_type, &stack, offset, power, inaccuracy)`.
