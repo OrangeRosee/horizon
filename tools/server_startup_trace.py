@@ -10,6 +10,8 @@ waits for the log's `Done (`, sends `stop`, and prints the timeline the server w
 
 Each `--bin` is measured in turn, run by run (base, branch, base, branch...), so a comparison shares the
 machine's state. `--reopen` makes the world once first and measures later starts of it (its caches filled).
+An incomplete start is excluded from the statistics and its scratch folder is kept for diagnosis.
+A partial set of completed runs is reported with a warning; each binary must complete at least one.
 """
 import argparse
 import pathlib
@@ -55,26 +57,27 @@ def run_once(args, binary, folder, label):
     env["HORIZON_STARTUP_TRACE"] = str(trace)
     env["HORIZON_TELEMETRY_URL"] = "off"
     log_path = folder / f"server-{label}.log"
-    log = open(log_path, "w")
-    started = time.monotonic()
-    proc = subprocess.Popen([binary, "--resources", args.resources, "--dedicated", "--nogui"], cwd=server,
-                            env=env, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT, text=True)
     done = None
-    deadline = started + args.timeout
-    while time.monotonic() < deadline and proc.poll() is None:
-        if match := DONE.search(log_path.read_text(errors="replace")):
-            done = ((time.monotonic() - started) * 1000, float(match.group(1)))
-            break
-        time.sleep(0.01)
-    if proc.poll() is None:
+    with log_path.open("w") as log:
+        started = time.monotonic()
+        proc = subprocess.Popen([binary, "--resources", args.resources, "--dedicated", "--nogui"], cwd=server,
+                                env=env, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT, text=True)
+        deadline = started + args.timeout
         try:
-            proc.stdin.write("stop\n")
-            proc.stdin.flush()
-            proc.wait(60)
-        except (BrokenPipeError, subprocess.TimeoutExpired):
-            proc.kill()
-            proc.wait()
-    log.close()
+            while time.monotonic() < deadline and proc.poll() is None:
+                if match := DONE.search(log_path.read_text(errors="replace")):
+                    done = ((time.monotonic() - started) * 1000, float(match.group(1)))
+                    break
+                time.sleep(0.01)
+        finally:
+            if proc.poll() is None:
+                try:
+                    proc.stdin.write("stop\n")
+                    proc.stdin.flush()
+                    proc.wait(60)
+                except (BrokenPipeError, subprocess.TimeoutExpired):
+                    proc.kill()
+                    proc.wait()
     if done is None:
         print(f"{label}: no `Done (` within {args.timeout} s (log: {log_path})", file=sys.stderr)
         return None
@@ -102,11 +105,15 @@ def main():
     folders = {}
     if args.reopen:
         for i, binary in enumerate(bins):
-            folders[binary] = root / f"bin{i}"
-            make_server_folder(folders[binary], args.seed)
-            if run_once(args, binary, folders[binary], "first") is None:
-                sys.exit(1)
+            folder = folders[binary] = root / f"bin{i}"
+            make_server_folder(folder, args.seed)
+            if run_once(args, binary, folder, "first") is None:
+                for warmed in folders.values():
+                    if warmed != folder:
+                        shutil.rmtree(warmed, ignore_errors=True)
+                return 1
     results = {b: [] for b in bins}
+    failed_folders = set()
     for run in range(args.runs):
         for i, binary in enumerate(bins):
             if args.reopen:
@@ -116,6 +123,7 @@ def main():
                 make_server_folder(folder, args.seed)
             got = run_once(args, binary, folder, f"run{run + 1}")
             if got is None:
+                failed_folders.add(folder)
                 continue
             results[binary].append(got)
             steps, marks, wall, own = got
@@ -125,9 +133,17 @@ def main():
                 print_timeline(steps, marks, args.floor)
             if not args.reopen:
                 shutil.rmtree(folder, ignore_errors=True)
-    shutil.rmtree(root, ignore_errors=True)
+    if args.reopen:
+        for folder in folders.values():
+            if folder not in failed_folders:
+                shutil.rmtree(folder, ignore_errors=True)
+    if not failed_folders:
+        shutil.rmtree(root, ignore_errors=True)
     print("== medians")
     for binary, runs in results.items():
+        if len(runs) != args.runs:
+            print(f"warning: {binary}: completed {len(runs)} of {args.runs} runs; reporting only completed samples",
+                  file=sys.stderr)
         if not runs:
             print(f"{binary}: no run reached Done")
             continue

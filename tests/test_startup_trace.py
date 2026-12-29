@@ -1,5 +1,7 @@
+import json
 import os
 import pathlib
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -49,6 +51,181 @@ class StartupTraceTests(unittest.TestCase):
             },
         )
 
+
+class StartupTraceCliTests(unittest.TestCase):
+    def run_trace(self, root, outcomes, *, server=False, warm=False, keep=False):
+        root.mkdir()
+        (root / "counter").write_text("0")
+        for index, outcome in enumerate(outcomes, 1):
+            if outcome == "good":
+                (root / f"{index}.good").touch()
+        child = root / "synthetic_start.py"
+        child.write_text(
+            "import json, os, sys\n"
+            "from pathlib import Path\n"
+            "counter = Path(os.environ['STARTUP_TEST_COUNTER'])\n"
+            "index = int(counter.read_text()) if counter.exists() else 0\n"
+            "counter.write_text(str(index + 1))\n"
+            "outcome = os.environ['STARTUP_TEST_OUTCOMES'].split(',')[index]\n"
+            "good = outcome == 'good'\n"
+            "mark = 'title.shown' if good else 'failed.boot'\n"
+            "event = {'ph': 'i', 'name': mark, 'ts': (index + 1) * 1000}\n"
+            "step = {'ph': 'X', 'name': 'good.step' if good else 'failed.step', "
+            "'ts': 0, 'dur': 1000, 'tid': 1}\n"
+            "Path(os.environ['HORIZON_STARTUP_TRACE']).write_text("
+            "json.dumps(step) + '\\n' + json.dumps(event) + '\\n')\n"
+            "print('synthetic startup ' + outcome, flush=True)\n"
+            "if good and '--dedicated' in sys.argv:\n"
+            "    print('Done (0.125s)', flush=True)\n"
+            "    sys.stdin.readline()\n"
+            "sys.exit(0 if good else 17)\n",
+            encoding="utf-8",
+        )
+        if os.name == "nt":
+            binary = root / "synthetic.cmd"
+            # Built-ins only, so the launcher can stop this child without leaving a
+            # Python grandchild holding the scratch directory open on Windows.
+            binary.write_text(
+                '@echo off\n'
+                'setlocal\n'
+                'set /p INDEX=<"%STARTUP_TEST_COUNTER%"\n'
+                'set /a INDEX+=1\n'
+                '>"%STARTUP_TEST_COUNTER%" echo %INDEX%\n'
+                'set OUTCOME=bad\n'
+                'if exist "%STARTUP_TEST_PLAN%\\%INDEX%.good" set OUTCOME=good\n'
+                'set MARK=failed.boot\n'
+                'set STEP=failed.step\n'
+                'if "%OUTCOME%"=="good" set MARK=title.shown\n'
+                'if "%OUTCOME%"=="good" set STEP=good.step\n'
+                'set /a TS=INDEX*1000\n'
+                'echo synthetic startup %OUTCOME%\n'
+                '>"%HORIZON_STARTUP_TRACE%" echo {"ph":"X","name":"%STEP%","ts":0,"dur":1000,"tid":1}\n'
+                '>>"%HORIZON_STARTUP_TRACE%" echo {"ph":"i","name":"%MARK%","ts":%TS%}\n'
+                'if "%OUTCOME%"=="bad" exit /b 17\n'
+                'if "%STARTUP_TEST_SERVER%"=="0" exit /b 0\n'
+                'echo Done ^(0.125s^)\n'
+                'set /p STOP=\n'
+                'exit /b 0\n',
+                encoding="ascii",
+            )
+        else:
+            binary = root / "synthetic.sh"
+            binary.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -B {shlex.quote(str(child))} "$@"\n',
+                              encoding="utf-8")
+            binary.chmod(0o755)
+        tool = pathlib.Path(startup_trace.__file__).with_name(
+            "server_startup_trace.py" if server else "startup_trace.py")
+        command = [sys.executable, "-B", str(tool), "--runs", str(len(outcomes) - int(warm)),
+                   "--timeout", "5", "--resources", str(root), "--bin", str(binary)]
+        if warm:
+            command.append("--reopen" if server else "--warm")
+        if not server:
+            command.extend(["--linger", "0", "--json", "--stats"])
+        if keep:
+            command.extend(["--keep", str(root / "keep.json")])
+            (root / "keep.json").write_text("previous trace", encoding="utf-8")
+        env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1",
+               "TMPDIR": str(root), "TEMP": str(root), "TMP": str(root),
+               "STARTUP_TEST_COUNTER": str(root / "counter"),
+               "STARTUP_TEST_PLAN": str(root), "STARTUP_TEST_SERVER": str(int(server)),
+               "STARTUP_TEST_OUTCOMES": ",".join(outcomes)}
+        result = subprocess.run(command, cwd=root, env=env, encoding="utf-8",
+                                capture_output=True, timeout=30)
+        starts = int((root / "counter").read_text())
+        logs = {}
+        for path in root.rglob("server-*.log" if server else "game-*.log"):
+            logs[path.name] = path.read_text(encoding="utf-8")
+            if "synthetic startup bad" in logs[path.name]:
+                self.assertIn(f"(log: {path})", result.stderr)
+        return result, starts, logs
+
+    def test_client_excludes_failed_samples_and_keeps_last_completed_trace(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp).resolve() / "client"
+            result, starts, logs = self.run_trace(root, ["good", "bad", "good", "bad"], keep=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(starts, 4)
+            self.assertEqual(json.loads(result.stdout.splitlines()[-1]),
+                             [{"title.shown": 1.0}, {"title.shown": 3.0}])
+            self.assertNotIn("failed.boot", result.stdout)
+            self.assertNotIn("failed.step", result.stdout)
+            self.assertIn("good.step", result.stdout)
+            self.assertIn("completed 2 of 4 runs", result.stderr)
+            self.assertEqual(set(logs), {"game-run2.log", "game-run4.log"})
+            self.assertTrue(all("synthetic startup bad" in log for log in logs.values()))
+            self.assertEqual(json.loads((root / "keep.json").read_text()),
+                             [{"ph": "X", "name": "good.step", "ts": 0, "dur": 1000, "tid": 1},
+                              {"ph": "i", "name": "title.shown", "ts": 3000}])
+
+    def test_client_fails_when_no_run_reaches_the_mark(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp).resolve() / "client"
+            result, starts, logs = self.run_trace(root, ["bad"], keep=True)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertEqual(starts, 1)
+            self.assertEqual(json.loads(result.stdout.splitlines()[-1]), [])
+            self.assertIn("completed 0 of 1 runs", result.stderr)
+            self.assertEqual(set(logs), {"game-run1.log"})
+            self.assertEqual((root / "keep.json").read_text(), "previous trace")
+
+    def test_client_aborts_after_failed_warmup_and_keeps_its_log(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp).resolve() / "client"
+            result, starts, logs = self.run_trace(root, ["bad", "good"], warm=True)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertEqual(starts, 1)
+            self.assertIn("warmup: no title.shown", result.stderr)
+            self.assertEqual(set(logs), {"game-warmup.log"})
+
+    def test_server_keeps_failed_cold_run_logs_and_cleans_successful_runs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp).resolve()
+            for outcomes, status in ((["good", "bad"], 0), (["bad"], 1), (["good"], 0)):
+                with self.subTest(outcomes=outcomes):
+                    run_root = root / "-".join(outcomes)
+                    result, starts, logs = self.run_trace(run_root, outcomes, server=True)
+                    self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                    self.assertEqual(starts, len(outcomes))
+                    if "bad" in outcomes:
+                        label = f"server-run{outcomes.index('bad') + 1}.log"
+                        self.assertEqual(set(logs), {label})
+                        self.assertIn("synthetic startup bad", logs[label])
+                        self.assertIn(f"completed {outcomes.count('good')} of {len(outcomes)} runs",
+                                      result.stderr)
+                    else:
+                        self.assertEqual(logs, {})
+                        self.assertFalse(any(run_root.glob("horizon-server-startup-*")))
+
+    def test_server_aborts_after_failed_reopen_and_keeps_its_log(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp).resolve() / "server"
+            result, starts, logs = self.run_trace(root, ["bad", "good"], server=True, warm=True)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertEqual(starts, 1)
+            self.assertEqual(set(logs), {"server-first.log"})
+
+    def test_shared_startup_directory_is_kept_only_when_a_run_failed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp).resolve()
+            for server, tool in ((False, "client"), (True, "server")):
+                for outcomes in (["good", "good", "good"], ["good", "good", "bad"],
+                                 ["good", "bad", "good"]):
+                    with self.subTest(tool=tool, outcomes=outcomes):
+                        run_root = root / f"{tool}-{'-'.join(outcomes)}"
+                        result, starts, logs = self.run_trace(run_root, outcomes, server=server,
+                                                             warm=True)
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                        self.assertEqual(starts, len(outcomes))
+                        if "bad" in outcomes:
+                            prefix = "server" if server else "game"
+                            label = f"{prefix}-run{outcomes.index('bad')}.log"
+                            self.assertIn(label, logs)
+                            self.assertIn("synthetic startup bad", logs[label])
+                            self.assertIn("completed 1 of 2 runs", result.stderr)
+                        else:
+                            self.assertEqual(logs, {})
+                            self.assertFalse(any(run_root.glob("horizon-*-startup-*"))
+                                             or any(run_root.glob("horizon-startup-*")))
 
 class ServerStartupTraceTests(unittest.TestCase):
     def test_cli_fails_when_an_arm_has_no_sample(self):
