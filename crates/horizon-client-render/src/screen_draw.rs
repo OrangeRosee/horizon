@@ -1022,6 +1022,7 @@ impl TextField {
         Some(false)
     }
     /// `key`, else the `text` the key types (`charTyped`): `Some(changed)` when the box used it.
+    /// Select all is `shortcut`'s, by the layout's letter: here A may come with AltGr's Ctrl.
     pub(crate) fn key_or_text(
         &mut self,
         m: &Measure,
@@ -1030,7 +1031,9 @@ impl TextField {
         shift: bool,
         ctrl: bool,
     ) -> Option<bool> {
-        if let Some(changed) = self.key(m, key, shift, ctrl) {
+        if key != winit::keyboard::KeyCode::KeyA
+            && let Some(changed) = self.key(m, key, shift, ctrl)
+        {
             return Some(changed);
         }
         let typed: String = text?.chars().filter(|c| !c.is_control()).collect();

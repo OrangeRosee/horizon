@@ -4577,6 +4577,11 @@ impl OptionsUi {
         }
         // `hasControlDownWithQuirk`: a word at a time in the pack and mod searches.
         let ctrl = self.modifiers & EDIT_MODIFIER != 0;
+        // Ctrl+B types no b into a search, but AltGr's letters are text.
+        let alt = self.modifiers & crate::mod_list::ALT != 0;
+        let text = text.filter(|_| {
+            crate::clipboard::types_text(ctrl, alt, crate::clipboard::ALTGR_IS_CTRL_ALT)
+        });
         if self.page() == Page::Packs
             && let Some(p) = &mut self.pack_screen
         {
@@ -5137,8 +5142,18 @@ mod tests {
             assert_eq!(searched(&ui), "air x");
             ui.modifiers = EDIT_MODIFIER;
             ui.key(&mut s, &atlas, K::Backspace, None);
-            ui.modifiers = 0;
             assert_eq!(searched(&ui), "air ", "a word at a time with Ctrl");
+            ui.key(&mut s, &atlas, K::KeyB, Some("b"));
+            assert_eq!(searched(&ui), "air ", "Ctrl+B types nothing");
+            // Polish AltGr+A, which Windows reports as Ctrl+Alt+A.
+            ui.modifiers = crate::mod_list::ALT;
+            if crate::clipboard::ALTGR_IS_CTRL_ALT {
+                ui.modifiers |= EDIT_MODIFIER;
+            }
+            ui.key(&mut s, &atlas, K::KeyA, Some("ą"));
+            ui.modifiers = 0;
+            ui.key(&mut s, &atlas, K::KeyB, Some("b"));
+            assert_eq!(searched(&ui), "air ąb", "AltGr+A types and selects nothing");
         }
     }
 

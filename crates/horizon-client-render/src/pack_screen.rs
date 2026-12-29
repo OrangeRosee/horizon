@@ -1003,11 +1003,12 @@ impl PackScreen {
     }
     /// Typed text, when the search box has the focus.
     pub fn type_text(&mut self, m: &Measure, s: &str) {
-        if self.browser.is_some() {
-            self.browser_search.insert_text(m, s);
+        if !self.search_focused() {
             return;
         }
-        if self.confirm.is_none() && self.focus == Focus::Search && self.search.insert_text(m, s) {
+        if self.browser.is_some() {
+            self.browser_search.insert_text(m, s);
+        } else if self.search.insert_text(m, s) {
             self.filter(None);
         }
     }
@@ -1019,14 +1020,12 @@ impl PackScreen {
         shortcut: crate::clipboard::EditShortcut,
         clipboard: &mut dyn crate::clipboard::Clipboard,
     ) -> bool {
-        if self.browser.is_some() {
-            self.browser_search.shortcut(m, shortcut, clipboard);
-            return true;
-        }
         if !self.search_focused() {
             return false;
         }
-        if self.search.shortcut(m, shortcut, clipboard) {
+        if self.browser.is_some() {
+            self.browser_search.shortcut(m, shortcut, clipboard);
+        } else if self.search.shortcut(m, shortcut, clipboard) {
             self.filter(None);
         }
         true
@@ -1064,14 +1063,12 @@ impl PackScreen {
     }
     /// Backspace in the search box.
     pub fn erase(&mut self, m: &Measure, count: isize) {
-        if self.browser.is_some() {
-            self.browser_search.delete_chars(m, -count);
+        if !self.search_focused() {
             return;
         }
-        if self.confirm.is_none()
-            && self.focus == Focus::Search
-            && self.search.delete_chars(m, -count)
-        {
+        if self.browser.is_some() {
+            self.browser_search.delete_chars(m, -count);
+        } else if self.search.delete_chars(m, -count) {
             self.filter(None);
         }
     }
@@ -1091,21 +1088,22 @@ impl PackScreen {
         self.icons.shrink_to_fit();
     }
     /// Runs the browser's search on what is typed in its box. The screen
-    /// calls this for the Search button and for Enter.
+    /// calls this for the Search button and for Enter. While one runs, the
+    /// query stays the one its results are for.
     pub fn browser_submit(&mut self) {
-        let query = self.browser_search.value.clone();
-        if let Some(browser) = &mut self.browser {
-            browser.query = query;
+        if let Some(browser) = self.browser.as_mut().filter(|b| !b.busy) {
+            browser.query.clone_from(&self.browser_search.value);
             browser.search();
         }
     }
     /// Whether the browser's own search box has the keyboard, so the game
     /// sends it typing rather than treating it as a hotkey.
     pub fn browser_typing(&self) -> bool {
-        // The browser has one text field, so it always takes typing. Clearing
-        // it on a click elsewhere made typing after picking a filter or a card
-        // go nowhere, and Search then submitted stale text.
-        self.browser.is_some()
+        // The browser has one text field, so it takes typing unless a file drop
+        // asks its question over it. Clearing it on a click elsewhere made typing
+        // after picking a filter or a card go nowhere, and Search then submitted
+        // stale text.
+        self.browser.is_some() && self.confirm.is_none()
     }
     pub fn search_focused(&self) -> bool {
         // The browser's own box counts: the game routes typing by this.
@@ -2240,6 +2238,7 @@ mod click_sound_tests {
         assert!(screen.key(&m, KeyCode::KeyE, Some("e"), false, false));
         assert_eq!(screen.browser_search.value, "re");
         // Enter sends it to the browser; Escape is the screen's.
+        screen.browser.as_mut().unwrap().busy = false;
         assert!(screen.key(&m, KeyCode::Enter, Some("\r"), false, false));
         assert_eq!(screen.browser.as_ref().unwrap().query, "re");
         assert!(!screen.key(&m, KeyCode::Escape, Some("\u{1b}"), false, false));
@@ -2249,6 +2248,20 @@ mod click_sound_tests {
             "a word at a time with Ctrl"
         );
         screen.type_text(&m, "blue");
+        assert_eq!(screen.browser_search.value, "blue");
+        // The search for "re" still runs.
+        assert!(screen.key(&m, KeyCode::Enter, Some("\r"), false, false));
+        assert_eq!(screen.browser.as_ref().unwrap().query, "re");
+        screen.browser.as_mut().unwrap().busy = false;
+        // A dropped file's question takes the keyboard from the box behind it.
+        screen.drop_file("dropped.zip".into());
+        assert!(!screen.key(&m, KeyCode::Enter, Some("\r"), false, false));
+        assert!(!screen.key(&m, KeyCode::KeyR, Some("r"), false, false));
+        assert!(!screen.shortcut(&m, EditShortcut::SelectAll, &mut clipboard));
+        screen.type_text(&m, "r");
+        screen.erase(&m, 1);
+        assert_eq!(screen.browser.as_ref().unwrap().query, "re");
+        assert!(screen.cancel_confirm(&m));
         assert_eq!(screen.browser_search.value, "blue");
         // The Search button sends it to the browser.
         let (sx, sy) = screen.browser_search_button();
