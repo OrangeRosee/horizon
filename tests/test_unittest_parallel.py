@@ -8,6 +8,8 @@ import tempfile
 import textwrap
 import unittest
 
+from tests.environment import patched_environment
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -158,6 +160,23 @@ def load_tests(loader, tests, pattern):
                     self.assertEqual(expected.returncode, status, expected.stderr)
                     self.assertEqual(result.returncode, status, result.stdout + result.stderr)
                     self.assertEqual("NO TESTS RAN" in result.stdout, status == 5)
+
+    def test_cli_keeps_git_maintenance_off_and_inherited_git_settings(self):
+        source = """\
+import subprocess
+import unittest
+
+class GitTest(unittest.TestCase):
+    def test_settings(self):
+        for key, value in (("maintenance.auto", "false"), ("runner.fixture", "kept")):
+            self.assertEqual(subprocess.check_output(["git", "config", key], text=True).strip(), value)
+"""
+        count = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+        with patched_environment({"GIT_CONFIG_COUNT": str(count + 1), f"GIT_CONFIG_KEY_{count}": "runner.fixture",
+                                  f"GIT_CONFIG_VALUE_{count}": "kept"}):
+            _expected, result = self.run_cli({"test_git.py": source})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Ran 1 tests in 1 groups", result.stdout)
 
     def test_cli_accepts_a_latin1_package_initializer(self):
         initializer = "# coding: latin-1\n# caf\xe9\n" + PASSING_TEST

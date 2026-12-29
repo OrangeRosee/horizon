@@ -58,6 +58,17 @@ def preload():
         __import__(name)
 
 
+def without_git_maintenance(environment):
+    """`environment`, with git's automatic maintenance off after any settings it already carries.
+
+    `git commit` leaves `git maintenance run --auto` running in the background, still writing to .git while a test
+    removes its temporary repository: the removal then fails with "Directory not empty".
+    """
+    count = int(environment.get("GIT_CONFIG_COUNT") or 0)
+    return {**environment, "GIT_CONFIG_COUNT": str(count + 1),
+            f"GIT_CONFIG_KEY_{count}": "maintenance.auto", f"GIT_CONFIG_VALUE_{count}": "false"}
+
+
 def package_loader():
     """Report package hooks from the isolated discovery worker."""
     import unittest
@@ -253,6 +264,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="modules or packages at a time (default: every core)")
     args = parser.parse_args()
+    os.environ.update(without_git_maintenance(os.environ))
     # Start packages first, then larger files, so longer workloads can overlap the others.
     found = sorted(workloads(ROOT / "tests"), key=lambda work: (work[1].is_file(), -work[1].stat().st_size, work[0]))
     if hasattr(os, "fork"):

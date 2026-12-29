@@ -68,6 +68,7 @@ if "PARITY_SHARED" not in os.environ and not (ROOT / ".local" / "minecraft").exi
 from tools import lab, parity, process_tree, release_train  # noqa: E402
 from tools.ci import cargo_timings, rust_changes  # noqa: E402
 from tools.ci.prepare_key import prepare_key as prepare_key_for_root  # noqa: E402
+from tools.ci.unittest_parallel import without_git_maintenance  # noqa: E402
 
 RBUILD = Path.home() / "fleet" / "rbuild"
 LINE_LIMIT = 3000
@@ -1155,7 +1156,7 @@ def run_python_tests(step, verbose, environment=None, tests_dir=None, max_worker
     processes = processes or CheckProcesses()
     if processes.stopping.is_set():
         return
-    env = (os.environ if environment is None else environment).copy()
+    env = without_git_maintenance(os.environ if environment is None else environment)
     if os.name == "nt":
         env["PYTHONUTF8"] = "1"
     tests_root = (ROOT / "tests") if tests_dir is None else Path(tests_dir)

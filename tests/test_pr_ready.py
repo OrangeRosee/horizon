@@ -1588,6 +1588,18 @@ class PrReadyTests(unittest.TestCase):
             self.assertIn("=== tests/test_alpha.py ===", verbose_stderr.getvalue())
             self.assertIn("Failed files: tests/test_gamma.py", verbose_stderr.getvalue())
 
+    def test_parallel_python_tests_keep_git_maintenance_off(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "test_git.py").write_text(
+                "import subprocess, unittest\nclass Git(unittest.TestCase):\n"
+                "    def test_setting(self):\n"
+                "        setting = subprocess.check_output(['git', 'config', 'maintenance.auto'], text=True)\n"
+                "        self.assertEqual(setting.strip(), 'false')\n", encoding="utf-8")
+            step = pr_ready.Step("Python tests", "", summary=pr_ready.unittest_passed)
+            with contextlib.redirect_stderr(io.StringIO()):
+                pr_ready.run_python_tests(step, verbose=False, tests_dir=directory)
+        self.assertEqual(step.status, "pass", step.output)
+
     def test_parallel_python_tests_rejects_workers_without_completion(self):
         with tempfile.TemporaryDirectory() as directory:
             tests_dir = Path(directory) / "tests"
