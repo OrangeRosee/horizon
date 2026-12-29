@@ -142,16 +142,26 @@ def run_once(args, home, label):
     want = UNTIL[args.until]
     log_path = home / f"game-{label}.log"
     rss = []
+    completed = False
     with log_path.open("w") as log:
         proc = subprocess.Popen(cmd, cwd=home, env=env, stdout=log, stderr=subprocess.STDOUT)
         deadline = time.monotonic() + args.timeout
         try:
-            while time.monotonic() < deadline and proc.poll() is None:
+            while time.monotonic() < deadline:
+                # Read even if the child has exited, but only accept a mark
+                # observed before the deadline and before asking it to stop.
+                exited = proc.poll() is not None
                 _, marks = summarize(read_trace(trace))
-                if (sample := rss_mb(proc.pid)) is not None:
+                if time.monotonic() >= deadline:
+                    break
+                if not exited and (sample := rss_mb(proc.pid)) is not None:
                     rss.append(sample)
                 if want in marks:
-                    time.sleep(args.linger)
+                    completed = True
+                    if not exited:
+                        time.sleep(args.linger)
+                    break
+                if exited:
                     break
                 time.sleep(0.05)
         finally:
@@ -162,10 +172,10 @@ def run_once(args, home, label):
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
-    steps, marks = summarize(read_trace(trace))
-    if want not in marks:
+    if not completed:
         print(f"{label}: no {want} within {args.timeout} s (log: {log_path})", file=sys.stderr)
         return None
+    steps, marks = summarize(read_trace(trace))
     return steps, marks, trace, rss
 
 

@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import pathlib
@@ -228,6 +229,142 @@ class StartupTraceCliTests(unittest.TestCase):
                             self.assertEqual(logs, {})
                             self.assertFalse(any(run_root.glob("horizon-*-startup-*"))
                                              or any(run_root.glob("horizon-startup-*")))
+
+
+class ClientStartupTraceTests(unittest.TestCase):
+    def test_title_written_only_when_stopping_is_not_counted(self):
+        # A SIGTERM handler can finish a startup step as the process shuts
+        # down. Simulate the child at Popen: it writes real trace/log files,
+        # without requiring platform-specific signal delivery.
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp).resolve()
+            for timeout in (0, 0.1):
+                with self.subTest(timeout=timeout):
+                    home = root / str(timeout)
+                    home.mkdir()
+                    keep = root / "keep.json"
+                    keep.write_text("previous trace")
+                    trace = home / "trace-run1.jsonl"
+                    proc = mock.Mock(pid=123)
+                    proc.poll.return_value = None
+
+                    def start(*args, **kwargs):
+                        kwargs["stdout"].write("synthetic slow startup\n")
+                        return proc
+
+                    def stop(_signal):
+                        trace.write_text('{"ph":"i","name":"title.shown","ts":1000000}\n')
+                        proc.poll.return_value = 0
+
+                    proc.send_signal.side_effect = stop
+                    elapsed = 0.0
+
+                    def sleep(seconds):
+                        nonlocal elapsed
+                        elapsed += seconds
+
+                    command = ["startup_trace.py", "--bin", str(root / "synthetic"),
+                               "--resources", str(root), "--timeout", str(timeout),
+                               "--keep", str(keep), "--json"]
+                    with (mock.patch.object(sys, "argv", command),
+                          mock.patch.object(startup_trace.tempfile, "mkdtemp", return_value=str(home)),
+                          mock.patch.object(startup_trace.subprocess, "Popen", side_effect=start),
+                          mock.patch.object(startup_trace, "rss_mb", return_value=None),
+                          mock.patch.object(startup_trace.time, "monotonic", side_effect=lambda: elapsed),
+                          mock.patch.object(startup_trace.time, "sleep", side_effect=sleep),
+                          mock.patch.object(sys, "stdout", new_callable=io.StringIO) as stdout,
+                          mock.patch.object(sys, "stderr", new_callable=io.StringIO) as stderr):
+                        status = startup_trace.main()
+
+                    self.assertEqual(status, 1, stdout.getvalue() + stderr.getvalue())
+                    self.assertEqual(json.loads(stdout.getvalue().splitlines()[-1]), [])
+                    log = home / "game-run1.log"
+                    self.assertIn(f"(log: {log})", stderr.getvalue())
+                    self.assertIn("synthetic slow startup", log.read_text())
+                    self.assertEqual(startup_trace.summarize(startup_trace.read_trace(trace))[1],
+                                     {"title.shown": 1000.0})
+                    self.assertEqual(keep.read_text(), "previous trace")
+
+    def test_title_from_child_exited_before_first_poll_is_counted(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = pathlib.Path(temp).resolve()
+            if os.name == "nt":
+                binary = folder / "quick.cmd"
+                binary.write_text('@echo off\n'
+                                  '>"%HORIZON_STARTUP_TRACE%" echo {"ph":"i","name":"title.shown","ts":1000}\n'
+                                  'exit /b 0\n', encoding="ascii")
+            else:
+                binary = folder / "quick.sh"
+                binary.write_text('#!/bin/sh\n'
+                                  "echo '{\"ph\":\"i\",\"name\":\"title.shown\",\"ts\":1000}' >\"$HORIZON_STARTUP_TRACE\"\n"
+                                  'exit 0\n', encoding="ascii")
+                binary.chmod(0o755)
+            args = SimpleNamespace(bin=str(binary), resources=str(folder), world=None, server=None,
+                                   until="title", extra=[], timeout=10, linger=0)
+            real_popen = subprocess.Popen
+
+            def already_exited(*popen_args, **popen_kwargs):
+                process = real_popen(*popen_args, **popen_kwargs)
+                try:
+                    self.assertEqual(process.wait(timeout=5), 0)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                        process.wait()
+                return process
+
+            with mock.patch.object(startup_trace.subprocess, "Popen", side_effect=already_exited):
+                result = startup_trace.run_once(args, folder, "run1")
+            self.assertIsNotNone(result)
+            self.assertEqual(result[1], {"title.shown": 1.0})
+            self.assertEqual(result[3], [])
+
+    def test_title_observed_after_deadline_is_not_counted(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = pathlib.Path(temp).resolve()
+            args = SimpleNamespace(bin=str(folder / "synthetic"), resources=str(folder),
+                                   world=None, server=None, until="title", extra=[], timeout=1, linger=0)
+            trace = folder / "trace-run1.jsonl"
+            trace.write_text('{"ph":"i","name":"title.shown","ts":1000}\n')
+            proc = mock.Mock(pid=123)
+            proc.poll.return_value = 0
+            elapsed = 0.0
+            real_read_trace = startup_trace.read_trace
+
+            def read_past_deadline(path):
+                nonlocal elapsed
+                elapsed = 1.0
+                return real_read_trace(path)
+
+            with (mock.patch.object(startup_trace.subprocess, "Popen", return_value=proc),
+                  mock.patch.object(startup_trace.time, "monotonic", side_effect=lambda: elapsed),
+                  mock.patch.object(startup_trace, "read_trace", side_effect=read_past_deadline)):
+                result = startup_trace.run_once(args, folder, "run1")
+            self.assertIsNone(result)
+
+    def test_completed_client_keeps_linger_trace_and_rss(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = pathlib.Path(temp).resolve()
+            args = SimpleNamespace(bin=str(folder / "synthetic"), resources=str(folder),
+                                   world=None, server=None, until="title", extra=[], timeout=10, linger=0.3)
+            trace = folder / "trace-run1.jsonl"
+            trace.write_text('{"ph":"i","name":"title.shown","ts":1000}\n')
+            proc = mock.Mock(pid=123)
+            proc.poll.return_value = None
+
+            def linger(seconds):
+                # The child emits a second event during the configured linger.
+                with trace.open("a") as out:
+                    out.write(json.dumps({"ph": "i", "name": "after.title", "ts": seconds * 1000000}) + "\n")
+
+            with (mock.patch.object(startup_trace.subprocess, "Popen", return_value=proc),
+                  mock.patch.object(startup_trace, "rss_mb", return_value=32.0),
+                  mock.patch.object(startup_trace.time, "sleep", side_effect=linger)):
+                result = startup_trace.run_once(args, folder, "run1")
+            self.assertIsNotNone(result)
+            self.assertEqual(result[1], {"title.shown": 1.0, "after.title": 300.0})
+            self.assertEqual(result[3], [32.0])
+
 
 class ServerStartupTraceTests(unittest.TestCase):
     def test_duplicate_resolved_binaries_are_rejected_before_launch(self):
