@@ -156,6 +156,84 @@ class MemorySwarmBenchTests(unittest.TestCase):
                     'decode[shape=global16].checksum': 'b',
                 })
 
+    def test_numbered_sample_identity_evidence(self):
+        # chunk_encoding_bench prints seven numbered samples for each
+        # workload; hash sets alone cannot prove every sample matches.
+        cli = Path(bench.__file__).with_name("memory_compare.py")
+        cases = (
+            ("complete", "win"), ("reordered", "win"),
+            ("missing_sample", "incomplete"), ("missing_hash", "incomplete"),
+            ("missing_hash_every_run", "incomplete"), ("blank_hash", "incomplete"),
+            ("duplicate", "incomplete"), ("duplicate_conflicting", "incomplete"),
+            ("missing_sample_id", "incomplete"), ("boolean_id", "incomplete"),
+            ("string_id", "incomplete"), ("null_id", "incomplete"),
+            ("container_id", "incomplete"),
+            ("swapped", "mismatch"), ("changed", "mismatch"),
+            ("changed_with_missing", "mismatch"),
+        )
+        for case, verdict in cases:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                root = self.write_results(Path(tmp), pairs=4)
+                for path in (root / "runs").glob("*.stdout"):
+                    baseline = path.stem.endswith("-base")
+                    rows = [
+                        {"phase": "columns", "players": 100, "side": 1,
+                         "filled": False, "cold": cold, "sample": sample,
+                         "cpu_us": 60 + 10 * sample - (0 if baseline else 10),
+                         "hash": ("c" if cold else "a") if sample % 2 else ("d" if cold else "b")}
+                        for cold in (False, True) for sample in range(1, 8)
+                    ]
+                    if case == "missing_hash_every_run":
+                        del rows[6]["hash"]
+                    if not baseline:
+                        if case == "missing_sample":
+                            del rows[6]
+                        elif case == "missing_hash":
+                            del rows[6]["hash"]
+                        elif case == "blank_hash":
+                            rows[6]["hash"] = " "
+                        elif case == "duplicate":
+                            rows.append(dict(rows[0]))
+                        elif case == "duplicate_conflicting":
+                            duplicate = dict(rows[0], hash=rows[1]["hash"])
+                            rows.append(duplicate)
+                        elif case == "missing_sample_id":
+                            del rows[6]["sample"]
+                        elif case in ("boolean_id", "string_id", "null_id", "container_id"):
+                            rows[6]["sample"] = {"boolean_id": True, "string_id": "7",
+                                                  "null_id": None, "container_id": [7]}[case]
+                        elif case == "swapped":
+                            rows[0]["hash"], rows[1]["hash"] = rows[1]["hash"], rows[0]["hash"]
+                        elif case in ("changed", "changed_with_missing"):
+                            rows[0]["hash"] = "different"
+                            if case == "changed_with_missing":
+                                del rows[6]["hash"]
+                        if case == "reordered":
+                            rows.reverse()
+                    # Unnumbered summary rows and metric medians are unaffected.
+                    rows.append({"phase": "summary", "elapsed": 100})
+                    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+                for require in (False, True):
+                    with self.subTest(require_win=require):
+                        result = subprocess.run(
+                            [sys.executable, cli, root, *(["--require-win"] if require else [])],
+                            capture_output=True, text=True, timeout=15,
+                        )
+                        expected = 0 if verdict == "win" or (verdict == "incomplete" and not require) else 2
+                        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                        if verdict == "win":
+                            self.assertIn("VERDICT: WIN", result.stdout)
+                            self.assertRegex(result.stdout,
+                                             r"columns\[players=100,side=1,filled=false,cold=false\]\.cpu_us\s+100\s+90")
+                            self.assertRegex(result.stdout,
+                                             r"columns\[players=100,side=1,filled=false,cold=true\]\.cpu_us\s+100\s+90")
+                        elif verdict == "incomplete":
+                            self.assertIn("VERDICT: no signal", result.stdout)
+                            self.assertNotIn("VERDICT: WIN", result.stdout)
+                        else:
+                            self.assertIn("VERDICT: FAIL (hash mismatch)", result.stdout)
+                            self.assertNotIn("VERDICT: WIN", result.stdout)
+
     def test_compare_no_win_with_fewer_than_four_pairs(self):
         # Every pair agrees and the hash matches, but 1 pair is a smoke
         # test, never a win.

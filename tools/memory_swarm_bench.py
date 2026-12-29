@@ -120,8 +120,8 @@ def parse_stdout(text):
 # Scalar fields that identify which workload a JSON-line row belongs to
 # (chunk_encoding_bench prints many `columns` rows, and chunk_load_bench
 # prints `decode` rows distinguished by their wire shape).
-# `sample` is deliberately absent: repeated rows for one workload are
-# aggregated (median) instead of distinguished.
+# `sample` is deliberately absent: repeated metrics for one workload are
+# median-aggregated; numbered checksum evidence is tracked separately.
 IDENTITY_FIELDS = ("players", "side", "filled", "cold", "threads", "level",
                    "seed", "size", "shape", "radius", "chunks", "entities", "mode",
                    "dimension", "bots", "view_distance")
@@ -139,23 +139,21 @@ def _identity_suffix(obj):
     return f"[{','.join(parts)}]" if parts else ""
 
 
+def _workload_prefix(obj, prefix=""):
+    label = next((obj[key] for key in ("phase", "name", "step", "benchmark")
+                  if isinstance(obj.get(key), str)), None)
+    if label:
+        # Distinguish workloads sharing a phase (e.g. columns at different players/cold).
+        labelled = f"{label}{_identity_suffix(obj)}"
+        return f"{prefix}.{labelled}" if prefix else labelled
+    return prefix
+
+
 def flatten(obj, prefix="", out=None, hashes=None):
     if out is None:
         out, hashes = {}, {}
     if isinstance(obj, dict):
-        label = None
-        for key in ("phase", "name", "step", "benchmark"):
-            if isinstance(obj.get(key), str):
-                label = obj[key]
-                break
-        if label:
-            # Include workload identity so rows that share a phase (e.g.
-            # chunk_encoding_bench `columns` at different players/cold)
-            # flatten to distinct keys instead of overwriting each other.
-            labelled = f"{label}{_identity_suffix(obj)}"
-            base = f"{prefix}.{labelled}" if prefix else labelled
-        else:
-            base = prefix
+        base = _workload_prefix(obj, prefix)
         for key, value in obj.items():
             if key in SKIP_FIELDS:
                 continue
@@ -179,43 +177,100 @@ def flatten(obj, prefix="", out=None, hashes=None):
     return out, hashes
 
 
+def _aggregate_hashes(hash_samples):
+    hashes = {}
+    for key, values in hash_samples.items():
+        # Joining repeated samples must not hide a missing identity.
+        if not all(value.strip() for value in values):
+            hashes[key] = ""
+            continue
+        distinct = sorted(set(values))
+        hashes[key] = distinct[0] if len(distinct) == 1 else "|".join(distinct)
+    return hashes
+
+
 def load_runs(results: Path):
     runs = []
     for rec_path in sorted(results.glob("runs/*.json")):
         rec = json.loads(rec_path.read_text())
         stdout_path = rec_path.parent / (rec_path.stem + ".stdout")
         text = stdout_path.read_text(errors="replace") if stdout_path.exists() else ""
-        # Repeated rows for one workload (e.g. chunk_encoding_bench samples)
-        # aggregate to their median; keys carry workload identity (see
-        # flatten), so distinct workloads never overwrite each other. A
-        # hash that varies between samples of one workload is retained as
-        # the joined set, so cross-run comparison still catches it.
+        # Metrics still aggregate to the median by workload, but numbered
+        # rows retain their sample identity separately for checksum evidence.
         metric_samples, hash_samples = {}, {}
+        sample_hashes, unnumbered_hash_rows = {}, []
+        numbered_workloads, unnumbered_workloads = set(), set()
+        invalid_samples = False
         for row in parse_stdout(text):
             m, h = flatten(row)
             for key, value in m.items():
                 metric_samples.setdefault(key, []).append(value)
             for key, value in h.items():
                 hash_samples.setdefault(key, []).append(value)
+            workload = _workload_prefix(row) if isinstance(row, dict) else None
+            if isinstance(row, dict) and "sample" in row:
+                numbered_workloads.add(workload)
+                sample = row["sample"]
+                if type(sample) is not int or sample < 0:
+                    invalid_samples = True
+                elif (workload, sample) in sample_hashes:
+                    # An ambiguous duplicate cannot supply one sample's identity.
+                    sample_hashes[workload, sample] = None
+                    invalid_samples = True
+                else:
+                    sample_hashes[workload, sample] = h
+            else:
+                unnumbered_workloads.add(workload)
+                unnumbered_hash_rows.append((workload, h))
         metrics = {key: statistics.median(values)
                    for key, values in metric_samples.items()}
-        hashes = {}
-        for key, values in hash_samples.items():
-            # Joining repeated samples must not hide a missing identity.
-            if not all(value.strip() for value in values):
-                hashes[key] = ""
-                continue
-            distinct = sorted(set(values))
-            hashes[key] = distinct[0] if len(distinct) == 1 else "|".join(distinct)
+        hashes = _aggregate_hashes(hash_samples)
         for field in ("maxrss_kib", "wall_s"):
             value = rec.get(field)
             if (type(value) not in (int, float)
                     or not 0 <= value <= sys.float_info.max):
                 raise ValueError(f"{rec_path}: missing or invalid {field}")
             metrics[f"__{field}"] = float(value)
-        runs.append({**rec, "metrics": metrics, "hashes": hashes})
+        runs.append({**rec, "metrics": metrics, "hashes": hashes,
+                     "sample_hashes": sample_hashes, "invalid_samples": invalid_samples,
+                     "numbered_workloads": numbered_workloads, "unnumbered_workloads": unnumbered_workloads,
+                     "unnumbered_hash_rows": unnumbered_hash_rows})
     runs.sort(key=lambda r: r["seq"])
     return runs
+
+
+def _unnumbered_hashes(run, numbered_workloads):
+    samples = {}
+    for workload, hashes in run["unnumbered_hash_rows"]:
+        if workload not in numbered_workloads:
+            for key, value in hashes.items():
+                samples.setdefault(key, []).append(value)
+    return _aggregate_hashes(samples)
+
+
+def _numbered_hash_evidence(runs, numbered_workloads):
+    """Complete evidence and actual hash mismatches, independent of row order."""
+    complete = not any(r["invalid_samples"] or r["unnumbered_workloads"] & numbered_workloads
+                       for r in runs)
+    fields = {}
+    samples = set()
+    for run in runs:
+        for (workload, sample), hashes in run["sample_hashes"].items():
+            samples.add((workload, sample))
+            fields.setdefault(workload, set()).update(hashes or {})
+    mismatches = []
+    for workload, sample in sorted(samples):
+        rows = [r["sample_hashes"].get((workload, sample)) for r in runs]
+        if any(row is None for row in rows) or not fields[workload]:
+            complete = False
+        for field in sorted(fields[workload]):
+            values = [row.get(field) if row is not None else None for row in rows]
+            known = {value for value in values if value is not None and value.strip()}
+            if len(known) > 1:
+                mismatches.append((workload, sample, field, sorted(known)))
+            if any(value is None or not value.strip() for value in values):
+                complete = False
+    return complete, mismatches
 
 
 def compare(results: Path, higher_better=()):
@@ -241,17 +296,24 @@ def compare(results: Path, higher_better=()):
               file=sys.stderr)
         return 2, False
 
-    hash_sigs = {tuple(sorted(r["hashes"].items())) for r in runs if r["hashes"]}
-    hash_ok = len(hash_sigs) <= 1
+    numbered_workloads = set().union(*(r["numbered_workloads"] for r in runs))
+    ordinary_hashes = [_unnumbered_hashes(r, numbered_workloads) for r in runs]
+    hash_sigs = {tuple(sorted(h.items())) for h in ordinary_hashes if h}
+    ordinary_complete = not hash_sigs or (len(hash_sigs) == 1 and all(
+        h and all(h.values()) for h in ordinary_hashes))
+    samples_complete, sample_mismatches = _numbered_hash_evidence(runs, numbered_workloads)
+    hash_ok = len(hash_sigs) <= 1 and not sample_mismatches
     # A win needs identity evidence from EVERY run: matching, nonempty
     # hash maps on all runs. Hashless/incomplete runs stay comparable as
     # no-signal, but can never produce a WIN or satisfy --require-win.
-    hash_complete = len(hash_sigs) == 1 and all(
+    hash_complete = hash_ok and ordinary_complete and samples_complete and all(
         r["hashes"] and all(r["hashes"].values()) for r in runs)
-    if hash_sigs and not hash_ok:
+    if len(hash_sigs) > 1:
         print("HASH MISMATCH: hash/checksum fields differ between runs:")
         for sig in sorted(hash_sigs, key=str):
             print("  ", dict(sig))
+    for workload, sample, field, values in sample_mismatches:
+        print(f"HASH MISMATCH: numbered sample {sample} of {workload or '<root>'}, {field}: {values}")
 
     # The box schedules pairs at sequence IDs 0/1, 2/3, and so on.
     # After a partial download, neighboring records can belong to different pairs.
@@ -332,6 +394,8 @@ def compare(results: Path, higher_better=()):
         reasons.append("need adjacent pairs in both base-first and branch-first order")
     if not hash_complete:
         reasons.append("no complete matching hash from every run")
+    if not samples_complete:
+        reasons.append("incomplete numbered sample identity evidence")
     suffix = f" ({'; '.join(reasons)})" if reasons else ""
     print(f"\nVERDICT: no signal (no metric is a valid win){suffix}")
     return 0, False
