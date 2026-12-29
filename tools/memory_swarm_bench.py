@@ -82,6 +82,20 @@ class Printed(float):
         return number
 
 
+def _parse_key_values(text):
+    kv = {}
+    for key, value in re.findall(r"(\w[\w.-]*)=(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)", text):
+        kv[key] = float(value)
+    for key, value in re.findall(r"(\w[\w.-]*)=([^\s,;]*)", text):
+        if key == "sample":
+            # Use the complete token, not a parsed metric's numeric prefix.
+            kv[key] = int(value) if re.fullmatch(r"-?[0-9]+", value) else value
+        elif value and NUMBER_HASH_KEY.search(key):
+            # As printed: a float would round a 64-bit checksum. NaN is no identity.
+            kv[key] = "" if NOT_FINITE.fullmatch(value) else value
+    return kv
+
+
 def parse_stdout(text):
     """Metrics from bench stdout: whole JSON, JSON lines (a `BENCH {...}`
     prefix is allowed), or key=value floats."""
@@ -90,8 +104,12 @@ def parse_stdout(text):
     if not stripped:
         return rows
     try:
-        rows.append(json.loads(stripped, parse_float=Printed))
-        return rows
+        value = json.loads(stripped, parse_float=Printed)
+        # Explicit sample IDs make a top-level array a collection of rows,
+        # not positional fields. Keep unnumbered rows for evidence checks.
+        if isinstance(value, list) and any(isinstance(row, dict) and "sample" in row for row in value):
+            return value
+        return [value]
     except json.JSONDecodeError:
         pass
     for line in stripped.splitlines():
@@ -107,16 +125,17 @@ def parse_stdout(text):
             continue
     if rows:
         return rows
-    kv = {}
-    for key, value in re.findall(r"(\w[\w.-]*)=(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)", text):
-        kv[key] = float(value)
-    for key, value in re.findall(r"(\w[\w.-]*)=([^\s,;]*)", text):
-        if key == "sample":
-            # Use the complete token, not a parsed metric's numeric prefix.
-            kv[key] = int(value) if re.fullmatch(r"-?[0-9]+", value) else value
-        elif value and NUMBER_HASH_KEY.search(key):
-            # As printed: a float would round a 64-bit checksum. NaN is no identity.
-            kv[key] = "" if NOT_FINITE.fullmatch(value) else value
+    kv = _parse_key_values(text)
+    if "sample" in kv:
+        # Keep numbered records separate when fields repeat across lines;
+        # that also preserves records with an omitted sample ID. Fields
+        # split over lines without repeats still describe one legacy row.
+        records = [row for line in stripped.splitlines() if (row := _parse_key_values(line))]
+        seen = set()
+        for row in records:
+            if seen.intersection(row):
+                return records
+            seen.update(row)
     return [kv] if kv else []
 
 
@@ -204,7 +223,15 @@ def load_runs(results: Path):
         sample_hashes, unnumbered_hash_rows = {}, []
         numbered_workloads, unnumbered_workloads = set(), set()
         invalid_samples = False
-        for row in parse_stdout(text):
+        records = parse_stdout(text)
+        numbered = any(isinstance(row, dict) and "sample" in row for row in records)
+        for row in records:
+            if numbered and not isinstance(row, dict):
+                # A non-record element in a numbered array is incomplete
+                # evidence. As in an ordinary array, ignore scalar items.
+                invalid_samples = True
+                if not isinstance(row, list):
+                    continue
             m, h = flatten(row)
             for key, value in m.items():
                 metric_samples.setdefault(key, []).append(value)
