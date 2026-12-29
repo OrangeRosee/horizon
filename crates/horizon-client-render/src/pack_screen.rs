@@ -388,7 +388,7 @@ pub struct PackScreen {
     pub in_world: bool,
     pub packs: Vec<PackInfo>,
     pub model: SelectionModel,
-    search: TextField,
+    pub(crate) search: TextField,
     focus: Focus,
     /// 0: available, 1: selected.
     lists: [List; 2],
@@ -1030,6 +1030,37 @@ impl PackScreen {
             self.filter(None);
         }
         true
+    }
+    /// A key press on the search box, the browser's while it is open, with the `text` it types
+    /// (`EditBox.keyPressed`, then `charTyped`); Enter runs the browser's search. Whether the box
+    /// used it: Escape, Tab, Up and Down are the screen's.
+    pub fn key(
+        &mut self,
+        m: &Measure,
+        key: winit::keyboard::KeyCode,
+        text: Option<&str>,
+        shift: bool,
+        ctrl: bool,
+    ) -> bool {
+        use winit::keyboard::KeyCode as K;
+        if !self.search_focused() {
+            return false;
+        }
+        if self.browser.is_some() {
+            if matches!(key, K::Enter | K::NumpadEnter) {
+                self.browser_submit();
+                return true;
+            }
+            return self
+                .browser_search
+                .key_or_text(m, key, text, shift, ctrl)
+                .is_some();
+        }
+        let used = self.search.key_or_text(m, key, text, shift, ctrl);
+        if used == Some(true) {
+            self.filter(None);
+        }
+        used.is_some()
     }
     /// Backspace in the search box.
     pub fn erase(&mut self, m: &Measure, count: isize) {
@@ -2149,6 +2180,7 @@ mod click_sound_tests {
     #[ignore = "daily"]
     fn the_browsers_search_button_submits_what_was_typed() {
         use crate::clipboard::{EditShortcut, MemoryClipboard};
+        use winit::keyboard::KeyCode;
         struct Stub;
         impl crate::pack_browser::Provider for Stub {
             fn filters(&self) -> &'static [crate::pack_browser::Filter] {
@@ -2204,6 +2236,18 @@ mod click_sound_tests {
         screen.shortcut(&m, EditShortcut::SelectAll, &mut clipboard);
         screen.shortcut(&m, EditShortcut::Copy, &mut clipboard);
         assert_eq!(clipboard.0, "sky blue");
+        assert!(screen.key(&m, KeyCode::KeyR, Some("r"), false, false));
+        assert!(screen.key(&m, KeyCode::KeyE, Some("e"), false, false));
+        assert_eq!(screen.browser_search.value, "re");
+        // Enter sends it to the browser; Escape is the screen's.
+        assert!(screen.key(&m, KeyCode::Enter, Some("\r"), false, false));
+        assert_eq!(screen.browser.as_ref().unwrap().query, "re");
+        assert!(!screen.key(&m, KeyCode::Escape, Some("\u{1b}"), false, false));
+        assert!(screen.key(&m, KeyCode::Backspace, None, false, true));
+        assert_eq!(
+            screen.browser_search.value, "",
+            "a word at a time with Ctrl"
+        );
         screen.type_text(&m, "blue");
         assert_eq!(screen.browser_search.value, "blue");
         // The Search button sends it to the browser.
