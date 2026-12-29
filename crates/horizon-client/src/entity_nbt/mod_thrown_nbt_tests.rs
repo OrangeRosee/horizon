@@ -35,6 +35,25 @@ fn content_arrow_keeps_its_type_and_pickup_across_a_save() {
     );
 }
 
+/// `AbstractArrow.setPickupItemStack`: `/item` can put any stack on the arrow, and an empty one
+/// puts the type's own item back. The type stays the one it was fired or loaded as.
+#[test]
+fn content_arrow_emptied_by_a_command_holds_its_own_item_again() {
+    use crate::items::ItemStack;
+    crate::projectiles::register_test_types();
+    let (mut p, _) = arrow_from_nbt(&summoned("ruby:quarrel", &[]), None, |_| None).unwrap();
+    for (stack, held) in [
+        (Some("minecraft:spectral_arrow"), "minecraft:spectral_arrow"),
+        (None, "ruby:shaft"),
+    ] {
+        assert!(p.set_slot_item(stack.map(|id| ItemStack::new(id, 1)), |_| None));
+        assert_eq!(&*p.slot_item().unwrap().item, held);
+        assert_eq!(p.entity_type(), "ruby:quarrel");
+        let saved = arrow_to_nbt(&p, [3; 4], None, None, None).unwrap();
+        assert_eq!(kind(&saved).as_deref(), Some("ruby:quarrel"));
+    }
+}
+
 #[test]
 fn content_arrow_binding_does_not_hijack_other_shots_or_allow_throwing_ammo() {
     use crate::items::ItemStack;

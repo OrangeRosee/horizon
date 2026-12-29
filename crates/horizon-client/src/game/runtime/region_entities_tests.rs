@@ -2406,6 +2406,47 @@ fn terminal_handoff_preserves_the_crystals_loaded_fields() {
     assert_eq!(second.get("Kept"), Some(&Tag::Int(60)));
 }
 
+/// The compound an arrow was loaded with is kept under its own type, which is not always
+/// `minecraft:arrow`, and goes along to the region that saves it.
+#[test]
+#[ignore = "daily"]
+fn terminal_handoff_preserves_an_arrows_loaded_fields() {
+    use horizon_client::{lan::tracking, projectiles};
+    use horizon_core::nbt::{Tag, parse_snbt};
+    assert!(tracking::register_templates([(
+        "ruby:quarrel".into(),
+        "minecraft:arrow".into()
+    )]));
+    assert!(projectiles::register_thrown_types([(
+        "ruby:quarrel".into(),
+        "ruby:shaft".into(),
+        0.0
+    )]));
+    let kinds = [
+        ("minecraft:arrow", 10),
+        ("minecraft:spectral_arrow", 11),
+        ("ruby:quarrel", 12),
+    ];
+    let (_, saved) = stop_at_border(move |server, _| {
+        for (kind, n) in kinds {
+            let (tag, _) = parse_snbt(&format!(
+                r#"{{id:"{kind}",Pos:[{}d,64d,4d],UUID:[I;9,4,{n},0],inGround:1b,Kept:{n}}}"#,
+                4808 + n
+            ))
+            .unwrap();
+            server.spawn_loaded_entity((301, 0), tag, None);
+        }
+    });
+    for (kind, n) in kinds {
+        let arrow = saved
+            .iter()
+            .find(|t| t.get("UUID") == Some(&Tag::IntArray(vec![9, 4, n, 0])))
+            .unwrap();
+        assert_eq!(arrow.get("id"), Some(&Tag::String(kind.into())));
+        assert_eq!(arrow.get("Kept"), Some(&Tag::Int(n)), "{kind}");
+    }
+}
+
 #[test]
 #[ignore = "daily"]
 fn terminal_handoff_reads_a_repaired_destination_before_saving() {

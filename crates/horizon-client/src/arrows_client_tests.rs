@@ -429,6 +429,34 @@ fn a_server_arrow_reports_its_weapon_and_block_when_it_sticks() {
     );
 }
 
+/// The effects' entity predicates read the arrow's own type, not the template's.
+#[test]
+fn a_content_arrow_names_its_type_to_the_hit_block_effects() {
+    crate::projectiles::register_test_types();
+    let rules = Rules {
+        mob_griefing: true,
+        owners: &(),
+        server: true,
+        border: None,
+        targets: &[],
+        skip_unread: false,
+    };
+    let steps = run_in(&[([1, 18, 0], 1)], 2, false, rules, |p| {
+        let arrow = p.arrow.as_mut().unwrap();
+        arrow.set_item(&crate::items::ItemStack::new("ruby:shaft", 1));
+        arrow.fired_from_weapon = Some(crate::items::ItemStack::new("minecraft:bow", 1));
+    });
+    let named: Vec<&str> = steps
+        .iter()
+        .flat_map(|p| &p.arrow.as_ref().unwrap().events)
+        .filter_map(|e| match e {
+            ArrowEvent::HitBlock { projectile, .. } => Some(*projectile),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(named, ["ruby:quarrel"]);
+}
+
 #[test]
 fn an_arrow_owned_by_an_armor_stand_needs_mob_griefing_to_prime_tnt() {
     assert!(!primes_tnt(Some([1, 2, 3, 4]), false));
