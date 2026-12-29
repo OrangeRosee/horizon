@@ -194,7 +194,7 @@ fn the_graphics_screens_wheel_scrolls_even_over_a_slider_being_changed() {
     let chunk_updates = Item::Horizon(H::ChunkUpdates);
     // Tab onto it: the arrows change it.
     while ui.graphics.focused_row() != Some(chunk_updates) {
-        shell::Hosted::key(&mut ui.graphics, &mut s, K::Tab, None, false, size);
+        shell::Hosted::key(&mut ui.graphics, &mut s, K::Tab, None, false, false, size);
     }
     assert!(ui.graphics.changes_value());
     let before = ui.graphics.scroll_amount();
