@@ -664,11 +664,17 @@ pub fn add(home: &Path, file: &Path) -> Result<Pack, String> {
         .map_err(copy_error)?;
     let added = (|| {
         std::io::copy(&mut source, &mut copy).map_err(copy_error)?;
+        // A restrictive Unix umask can leave the new file unreadable by path. Like
+        // fs::copy, give it the source's permissions before reopening it to validate.
+        // Unix can still unlink a read-only file if validation fails.
+        #[cfg(unix)]
+        copy.set_permissions(permissions).map_err(copy_error)?;
         drop(copy);
         let pack = read(&target, kind, &[], false)
             .ok_or_else(|| format!("{} is not a pack the game reads", target.display()))?;
-        // Preserve the copied file's permissions only after validation, so a failed copy
-        // of a read-only archive can still be removed on Windows.
+        // Elsewhere keep the copied file writable until validation succeeds, so a failed
+        // copy of a read-only archive can still be removed.
+        #[cfg(not(unix))]
         fs::set_permissions(&target, permissions).map_err(copy_error)?;
         Ok(pack)
     })();

@@ -428,6 +428,51 @@ fn a_failed_pack_add_leaves_a_dangling_link_untouched() {
     fs::remove_dir_all(&home).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn a_pack_add_preserves_permissions_under_a_restrictive_umask() {
+    use std::os::unix::fs::PermissionsExt;
+    const CHILD: &str = "HORIZON_TEST_PACK_ADD_UMASK";
+    // Run just this test in a child, so the process-wide umask cannot affect other tests.
+    if let Some(home) = std::env::var_os(CHILD).map(PathBuf::from) {
+        let source = home.join("Cloud.zip");
+        let previous = unsafe { libc::umask(0o666) };
+        let added = add(&home, &source);
+        unsafe { libc::umask(previous) };
+        let pack = added.unwrap();
+        assert_eq!(pack.file, "Cloud.zip");
+        assert_eq!(fs::read(&pack.path).unwrap(), fs::read(&source).unwrap());
+        assert_eq!(
+            fs::metadata(&pack.path).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
+        return;
+    }
+    if unsafe { libc::geteuid() } == 0 {
+        eprintln!("SKIP a_pack_add_preserves_permissions_under_a_restrictive_umask: root bypasses mode bits");
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let source = home.path().join("Cloud.zip");
+    zip_file(&source, &[("pack.mcmeta", META)]);
+    fs::set_permissions(&source, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::create_dir(home.path().join("resourcepacks")).unwrap();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "packs::tests::a_pack_add_preserves_permissions_under_a_restrictive_umask",
+        ])
+        .env(CHILD, home.path())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}\n{stderr}"
+    );
+}
+
 #[test]
 fn native_shader_choice_follows_the_manifest_after_rename() {
     let home = home("native-identity");
