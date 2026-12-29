@@ -1,0 +1,57 @@
+name: Fish XDG CLI regression proof
+on:
+  push:
+    branches:
+      - proof/fish-path-31132
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  red-green:
+    if: github.repository == 'OrangeRosee/horizon'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      HORIZON_TELEMETRY_URL: 'off'
+      HORIZON_NO_AUDIO: '1'
+      HORIZON_LAUNCHER_NO_SELF_UPDATE: '1'
+      HORIZON_NO_SCCACHE: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_BUILD_JOBS: '4'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install launcher dependencies
+        env:
+          HOSTED: 'true'
+        run: |
+          tools/ci/install_rust.sh libasound2-dev libudev-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libvulkan-dev
+          rustup default stable
+      - name: Reproduce baseline and verify the fixed revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/fish-target"
+          scratch=$(mktemp -d "$RUNNER_TEMP/fish-home.XXXXXX")
+          export HORIZON_LAUNCHER_HOME="$scratch/launcher" HORIZON_HOME="$scratch/game" HORIZON_LAUNCHER_LOCATION_FILE="$scratch/location.json" XDG_DATA_HOME="$scratch/data" XDG_CONFIG_HOME="$scratch/config" HORIZON_LAUNCHER_TRASH="$scratch/trash" HORIZON_LAUNCHER_CLIPBOARD="$scratch/clipboard" HORIZON_LAUNCHER_DESKTOP="$scratch/desktop"
+          git checkout --detach eca4459456b3fd571a9fb485fcb77a6bdfa3fb81
+          git rev-parse HEAD
+          set +e
+          (cd launcher && cargo test --locked --test cli_path fish_uses_its_xdg_config_home -- --exact) 2>&1 | tee "$RUNNER_TEMP/fish-before.log"
+          result=${PIPESTATUS[0]}
+          set -e
+          echo "baseline exit: $result"
+          test "$result" = 101
+          grep -F 'fish_uses_its_xdg_config_home ... FAILED' "$RUNNER_TEMP/fish-before.log"
+          grep -E 'panicked at (.*[/\\])?tests/cli_path.rs:86:' "$RUNNER_TEMP/fish-before.log"
+          grep -F 'test result: FAILED. 0 passed; 1 failed' "$RUNNER_TEMP/fish-before.log"
+          git checkout --detach 3c88fc343f552bc6f3dd91b6a6fa48b4de619cff
+          git rev-parse HEAD
+          (cd launcher && cargo test --locked --test cli_path) 2>&1 | tee "$RUNNER_TEMP/fish-after.log"
+          grep -F 'test result: ok. 3 passed; 0 failed' "$RUNNER_TEMP/fish-after.log"
+          (cd launcher && cargo test --locked --lib cli_path::tests::) 2>&1 | tee "$RUNNER_TEMP/fish-unit.log"
