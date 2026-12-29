@@ -1974,15 +1974,10 @@ impl Game<'_> {
     /// The edit shortcut a scripted key makes with the edit modifier held. It
     /// has only a key code, so the letter is the US layout's.
     fn control_shortcut(&self, key: KeyCode) -> Option<EditShortcut> {
-        clipboard::edit_shortcut(
-            clipboard::shortcut_letter(
-                &Key::Unidentified(NativeKey::Unidentified),
-                PhysicalKey::Code(key),
-            ),
-            self.has_control_down_with_quirk(),
-            self.has_shift_down(),
-            false,
-        )
+        self.held_shortcut(clipboard::shortcut_letter(
+            &Key::Unidentified(NativeKey::Unidentified),
+            PhysicalKey::Code(key),
+        ))
     }
 
     fn control_key_down(&mut self, key: KeyCode, raw: KeyCode) -> Result<()> {
@@ -2000,6 +1995,11 @@ impl Game<'_> {
             return Ok(());
         }
         if self.screen == Screen::Options {
+            if let Some(shortcut) = shortcut
+                && self.options_shortcut(shortcut)
+            {
+                return Ok(());
+            }
             return self.options_key(key, None);
         }
         if self.screen == Screen::CommandBlock {
