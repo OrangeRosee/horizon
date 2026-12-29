@@ -13,10 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: 361cfa96a9ef3451042411c5d78dced221b90b7e, base: 283149ad16e2568bd04d93b3935938577b930c75 }
-          - { commit: 29324d08f6a888c456578eefcf9ccfbbae7ca1ef, base: 283149ad16e2568bd04d93b3935938577b930c75 }
-          - { commit: cc8124ade27ddc3cfedd636a187cd4c6a31c20f2, base: ad3844da5ad331f6270b3fd6e6b31ab7221bdec5 }
-          - { commit: a3e119d762370a0de6f55115441fac41bb6d83ed, base: ad3844da5ad331f6270b3fd6e6b31ab7221bdec5 }
+          - { commit: 109d43dc4faaf94602409ddbdccc3b58625d6bce, base: ad3844da5ad331f6270b3fd6e6b31ab7221bdec5 }
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
