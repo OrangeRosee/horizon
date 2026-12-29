@@ -2736,6 +2736,37 @@ mod h255_mob_piston_ground_tests {
             assert_eq!(stand.velocity, Vec3::ZERO, "and stopped the stand");
         });
     }
+
+    #[test]
+    #[ignore = "daily"]
+    fn a_spectral_arrow_under_two_moving_glass_blocks_falls_on_the_first_push() {
+        with_game(|game| {
+            let tick = |game: &mut Game<'_>| {
+                game.world.game_time += 1;
+                game.update_chunk_tickets();
+                game.tick_blocks().unwrap();
+                game.tick_creature_entities().unwrap();
+                game.tick_moving_pistons().unwrap();
+            };
+            assert!(game.run_command("setblock 3 210 4 piston[facing=east]"));
+            assert!(game.run_command("fill 4 210 4 5 210 4 white_stained_glass"));
+            assert!(game.run_command("summon spectral_arrow 4.99 208.7 4.5 {Motion:[0d,1.5d,0d]}"));
+            tick(game);
+            tick(game);
+            let arrow = &game.creatures.projectiles[0];
+            assert!(arrow.arrow.as_ref().unwrap().in_ground);
+
+            // In 26.4.1 the near glass pushes the arrow right under the far
+            // glass. Neither block holds it there during the same push.
+            assert!(game.run_command("setblock 2 210 4 redstone_block"));
+            tick(game);
+            let arrow = &game.creatures.projectiles[0];
+            assert!((arrow.position.x - 5.5).abs() < 1.0e-9);
+            assert!(!arrow.arrow.as_ref().unwrap().in_ground);
+            assert!(!arrow.stuck);
+        });
+    }
+
     /// `AbstractArrow.move` after a push the collisions cut to nothing: a stuck
     /// arrow with nothing within 0.06 of it starts falling all the same.
     #[test]
