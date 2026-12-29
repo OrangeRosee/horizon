@@ -347,6 +347,88 @@ fn a_dropped_file_goes_to_its_folder_under_a_free_name() {
 }
 
 #[test]
+fn a_failed_pack_add_leaves_no_copy_or_taken_name() {
+    let home = scratch("add-rollback");
+    let drops = home.join("drops");
+    let dir = home.join("resourcepacks");
+    let kept = dir.join("Taken.zip");
+    let malformed = dir.join("Taken (2).zip");
+    let folder = dir.join("Taken (3).zip");
+    zip_file(&kept, &[("pack.mcmeta", META)]);
+    zip_file(&malformed, &[("pack.mcmeta", b"not JSON")]);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("pack.mcmeta"), META).unwrap();
+    let kept_bytes = fs::read(&kept).unwrap();
+    let malformed_bytes = fs::read(&malformed).unwrap();
+
+    for (name, free) in [("Cloud.zip", "Cloud.zip"), ("Taken.zip", "Taken (4).zip")] {
+        let source = drops.join(name);
+        zip_file(&source, &[("pack.mcmeta", b"not JSON")]);
+        let bad_bytes = fs::read(&source).unwrap();
+        assert_eq!(kind_of(&source).unwrap(), Kind::Resource);
+        let permissions = fs::metadata(&source).unwrap().permissions();
+        let mut read_only = permissions.clone();
+        read_only.set_readonly(true);
+        fs::set_permissions(&source, read_only.clone()).unwrap();
+        let rejected = add(&home, &source);
+        assert!(fs::metadata(&source).unwrap().permissions().readonly());
+        fs::set_permissions(&source, permissions.clone()).unwrap();
+        assert!(rejected.is_err());
+        assert!(!dir.join(free).exists(), "the failed copy stays: {free}");
+        assert_eq!(fs::read(&source).unwrap(), bad_bytes);
+
+        zip_file(&source, &[("pack.mcmeta", META)]);
+        let good_bytes = fs::read(&source).unwrap();
+        fs::set_permissions(&source, read_only).unwrap();
+        let added = add(&home, &source);
+        assert!(fs::metadata(&source).unwrap().permissions().readonly());
+        fs::set_permissions(&source, permissions.clone()).unwrap();
+        let pack = added.unwrap();
+        assert!(fs::metadata(&pack.path).unwrap().permissions().readonly());
+        fs::set_permissions(&pack.path, permissions).unwrap();
+        assert_eq!(
+            (pack.kind, pack.file.as_str(), pack.enabled),
+            (Kind::Resource, free, false)
+        );
+        assert_eq!(fs::read(&pack.path).unwrap(), good_bytes);
+        assert_eq!(fs::read(&source).unwrap(), good_bytes);
+    }
+    assert_eq!(fs::read(&kept).unwrap(), kept_bytes);
+    assert_eq!(fs::read(&malformed).unwrap(), malformed_bytes);
+    assert_eq!(fs::read(folder.join("pack.mcmeta")).unwrap(), META);
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_pack_add_leaves_a_dangling_link_untouched() {
+    let home = scratch("add-rollback-link");
+    let dir = home.join("resourcepacks");
+    fs::create_dir_all(&dir).unwrap();
+    let missing = home.join("missing");
+    let link = dir.join("Cloud.zip");
+    std::os::unix::fs::symlink(&missing, &link).unwrap();
+    let source = home.join("drops/Cloud.zip");
+    zip_file(&source, &[("pack.mcmeta", b"not JSON")]);
+    let bad_bytes = fs::read(&source).unwrap();
+    assert!(add(&home, &source).is_err());
+    assert_eq!(fs::read_link(&link).unwrap(), missing);
+    assert!(!missing.exists());
+    assert!(!dir.join("Cloud (2).zip").exists());
+    assert_eq!(fs::read(&source).unwrap(), bad_bytes);
+
+    zip_file(&source, &[("pack.mcmeta", META)]);
+    let good_bytes = fs::read(&source).unwrap();
+    let pack = add(&home, &source).unwrap();
+    assert_eq!(pack.file, "Cloud (2).zip");
+    assert_eq!(fs::read(&pack.path).unwrap(), good_bytes);
+    assert_eq!(fs::read(&source).unwrap(), good_bytes);
+    assert_eq!(fs::read_link(&link).unwrap(), missing);
+    assert!(!missing.exists());
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
 fn native_shader_choice_follows_the_manifest_after_rename() {
     let home = home("native-identity");
     let pack = find(&home, Kind::Shader, "warm").unwrap();
