@@ -1011,13 +1011,18 @@ impl PackScreen {
             self.filter(None);
         }
     }
-    /// Ctrl+A/C/V/X in the search box; false when it does not have the focus.
+    /// Ctrl+A/C/V/X in the search box, the browser's while it is open; false when neither has
+    /// the focus.
     pub fn shortcut(
         &mut self,
         m: &Measure,
         shortcut: crate::clipboard::EditShortcut,
         clipboard: &mut dyn crate::clipboard::Clipboard,
     ) -> bool {
+        if self.browser.is_some() {
+            self.browser_search.shortcut(m, shortcut, clipboard);
+            return true;
+        }
         if !self.search_focused() {
             return false;
         }
@@ -2143,6 +2148,7 @@ mod click_sound_tests {
     #[test]
     #[ignore = "daily"]
     fn the_browsers_search_button_submits_what_was_typed() {
+        use crate::clipboard::{EditShortcut, MemoryClipboard};
         struct Stub;
         impl crate::pack_browser::Provider for Stub {
             fn filters(&self) -> &'static [crate::pack_browser::Filter] {
@@ -2189,6 +2195,17 @@ mod click_sound_tests {
         screen.type_text(&m, "blue");
         assert_eq!(screen.browser_search.value, "blue");
         assert_eq!(screen.search.value, "", "the pack filter is left alone");
+        // Copy, select all and paste act on that box too.
+        let mut clipboard = MemoryClipboard("sky ".into());
+        screen.browser_search.move_cursor_to(&m, 0, false);
+        assert!(screen.shortcut(&m, EditShortcut::Paste, &mut clipboard));
+        assert_eq!(screen.browser_search.value, "sky blue");
+        assert_eq!(screen.search.value, "", "the paste is not in the filter");
+        screen.shortcut(&m, EditShortcut::SelectAll, &mut clipboard);
+        screen.shortcut(&m, EditShortcut::Copy, &mut clipboard);
+        assert_eq!(clipboard.0, "sky blue");
+        screen.type_text(&m, "blue");
+        assert_eq!(screen.browser_search.value, "blue");
         // The Search button sends it to the browser.
         let (sx, sy) = screen.browser_search_button();
         screen.click(&m, f64::from(sx) + 2.0, f64::from(sy) + 2.0);
