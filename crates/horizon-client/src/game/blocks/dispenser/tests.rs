@@ -1311,3 +1311,101 @@ fn a_dispensed_vehicle_is_the_type_its_entity_data_names() {
         }
     });
 }
+
+/// `dispense_behavior/glowstone.json` and `carved_pumpkin.json`: a block with
+/// a behaviour of its own still feeds a sulfur cube where that one fails.
+#[test]
+#[ignore = "daily"]
+fn glowstone_and_a_carved_pumpkin_feed_a_sulfur_cube() {
+    super::super::native_entity_refs::tests::with_game(|game| {
+        game.world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        let kind = game
+            .res
+            .mob_types()
+            .get("minecraft:sulfur_cube")
+            .unwrap()
+            .clone();
+        game.mobs
+            .push(Mob::new(12, kind, Vec3::new(6.5, 64.0, 5.5), 0.0));
+        for item in ["minecraft:glowstone", "minecraft:carved_pumpkin"] {
+            let stack = ItemStack::new(item, 3);
+            let (left, event) = match item {
+                "minecraft:glowstone" => {
+                    game.dispense_glowstone((5, 64, 5), Direction::East, stack)
+                }
+                _ => game.dispense_carved_pumpkin((5, 64, 5), Direction::East, stack),
+            }
+            .unwrap();
+            assert_eq!(event, CLICK, "{item}");
+            assert_eq!(left.map(|s| s.count), Some(2), "{item}");
+            assert_eq!(game.mobs[0].extra.body_id(), Some(item));
+        }
+    });
+}
+
+/// `EntityType.create` answers null for a type Peaceful does not allow, so
+/// `SpawnMobDispenseBehavior` fails: the egg stays and the dispenser clicks as
+/// an empty one.
+#[test]
+#[ignore = "daily"]
+fn a_hostile_spawn_egg_fails_in_a_dispenser_on_peaceful() {
+    super::super::native_entity_refs::tests::with_game(|game| {
+        game.world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        for (difficulty, event, count, mobs) in [(0, FAIL, 2, 0), (2, CLICK, 1, 1)] {
+            game.ui.difficulty = difficulty;
+            let egg = ItemStack::new("minecraft:creeper_spawn_egg", 2);
+            let (left, heard) = game
+                .dispense_spawn_egg((5, 64, 5), Direction::East, egg)
+                .unwrap();
+            assert_eq!(heard, event, "difficulty {difficulty}");
+            assert_eq!(left.map(|s| s.count), Some(count));
+            assert_eq!(game.mobs.len(), mobs);
+        }
+    });
+}
+
+/// `BlockTransformer.transformBlock` on a double copper chest: the half that
+/// was not waxed directly gets the block change and the wax particles too.
+#[test]
+#[ignore = "daily"]
+fn a_dispensed_honeycomb_marks_both_halves_of_a_double_copper_chest() {
+    super::super::native_entity_refs::tests::with_game(|game| {
+        game.world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        let half = |kind: &str| {
+            let registry = game.pack.assets.registry;
+            let default = registry.default_state("minecraft:copper_chest").unwrap();
+            let mut state = registry.state(default).unwrap().clone();
+            state.properties.insert("facing".into(), "north".into());
+            state.properties.insert("type".into(), kind.into());
+            registry.id(&state).unwrap()
+        };
+        // Facing north, the left half's other half is to its east.
+        let (left, right) = (half("left"), half("right"));
+        game.world.set(6, 64, 5, left).unwrap();
+        game.world.set(7, 64, 5, right).unwrap();
+        crate::game::dispense_fixture::start_recording();
+        let (rest, event) = game
+            .dispense_honeycomb(
+                (6, 64, 4),
+                Direction::South,
+                ItemStack::new("minecraft:honeycomb", 2),
+            )
+            .unwrap();
+        let lines = crate::game::dispense_fixture::stop_recording();
+        assert_eq!((rest.map(|s| s.count), event), (Some(1), CLICK));
+        for half in ["6,64,5", "7,64,5"] {
+            for line in [
+                format!("G {half} minecraft:block_change"),
+                format!("L 3003 {half} 0"),
+            ] {
+                assert!(lines.contains(&line), "{line} in {lines:?}");
+            }
+        }
+    });
+}
