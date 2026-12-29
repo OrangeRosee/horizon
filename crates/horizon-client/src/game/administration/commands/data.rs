@@ -294,7 +294,10 @@ impl Game<'_> {
             Target::Mob(id) => {
                 // `saveWithoutId` writes the entity as saved, riders under
                 // `Passengers`: `/data get` reads the same tree persistence does (arismoko/horizon#1519).
-                let i = self.mobs.iter().position(|m| m.id == id)?;
+                let i = self
+                    .mob_index
+                    .cached(&self.mobs, id)
+                    .or_else(|| horizon_client::mobs::position_by_id(&self.mobs, id))?;
                 let mut tag = self.mob_tree_nbt(i);
                 let session = self
                     .lan_trade_conn(id)
@@ -1852,9 +1855,8 @@ impl Game<'_> {
         }
     }
     pub(super) fn query_text(&self, r: &DataRef, data: &Tag, path: Option<&NbtPath>) -> Text {
-        // Only a block's writer supplies this provenance: the live piston's
-        // fields, or any other block entity's saveWithFullMetadata. The same
-        // compound in storage or an entity keeps default order.
+        // Only block entities use the piston and metadata writer orders.
+        // Storage has the table of the selected value, including nested lists.
         let root = path.is_none_or(|p| p.is_field_path(&[]));
         let piston = if let DataRef::Block(p) = r
             && self.moving_piston_data(*p).is_some()
@@ -1872,7 +1874,13 @@ impl Game<'_> {
         } else {
             None
         };
-        let pretty = piston.map_or_else(|| snbt::pretty(data), |p| snbt::pretty_piston(data, p));
+        let pretty = if let DataRef::Storage(id) = r
+            && let Some(pretty) = self.score.storage.pretty(id, path, data)
+        {
+            pretty
+        } else {
+            piston.map_or_else(|| snbt::pretty(data), |p| snbt::pretty_piston(data, p))
+        };
         match r {
             DataRef::Entity(_) => {
                 Text::translate("commands.data.entity.query", &[self.data_name(r), pretty])

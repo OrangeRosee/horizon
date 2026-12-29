@@ -12,6 +12,9 @@
 //! game rules, the scoreboard, the maps and the entities waiting to arrive
 //! through a portal.
 
+#[path = "levels/exchange.rs"]
+mod exchange;
+
 use super::commands::Target;
 use super::entity_residency::{define_resident_access, resident_owners};
 use super::{
@@ -1059,7 +1062,7 @@ impl Game<'_> {
             self.levels.structure_seed_salt(),
             &self.level.enabled_features,
             biomes,
-            generate.as_ref(),
+            super::world_loading::LevelSource::Additional(generate.as_ref()),
             Some(&self.save),
             &alias,
             self.level.world_gen_settings.as_ref(),
@@ -1480,8 +1483,11 @@ impl Game<'_> {
             // Overworld's.
             let clock = self.level_clock_name(target);
             p.world.day_time = self.switch_clock(&clock);
-            // The guests of the level are sent its clock at once, a held time too.
-            self.sync_hub_clocks();
+            // Keep the early refresh for level-open hooks. A parked level needs only
+            // the refresh after the swap below.
+            if opened {
+                self.sync_hub_clocks();
+            }
             p.world.end_clock = self.world.end_clock;
             p.world.weather = self.world.weather;
             // The game rules and the difficulty are the server's, not a
@@ -1814,6 +1820,8 @@ impl Game<'_> {
                 result = Err(e);
                 break;
             }
+            #[cfg(feature = "state-digest")]
+            self.begin_state_dispatch(server);
             self.level_pass = Pass {
                 first: k == 0,
                 last: k + 1 == n,
