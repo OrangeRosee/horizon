@@ -7,7 +7,8 @@ permissions:
 jobs:
   race:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    strategy: {matrix: {workers: [4, 12, 40]}}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
-      - run: python3 tools/ci/git_race_proof.py 3000
+      - run: python3 tools/ci/git_race_proof.py 45 ${{ matrix.workers }}

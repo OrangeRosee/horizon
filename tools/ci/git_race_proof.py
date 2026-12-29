@@ -1,31 +1,31 @@
-"""How often a temporary repository can't be deleted right after a commit."""
-import os, subprocess, sys, tempfile, time
+"""Run the test that failed in CI over and over, and say what was left in .git when a deletion failed."""
+import io, os, shutil, subprocess, sys, time, unittest
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
-sys.path.insert(0, os.getcwd())
+from concurrent.futures import ProcessPoolExecutor
+sys.path[:0] = [os.getcwd(), "tests"]
 from tools.ci.unittest_parallel import without_git_maintenance
-N = int(sys.argv[1])
-def once(env):
-    folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=False)
-    root = Path(folder.name) / "root"; root.mkdir()
-    for i in range(3): (root / f"f{i}").write_text(str(i))
-    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
-    for c in (["init", "-q"], ["add", "-A"], ["commit", "-q", "--no-verify", "-m", "x"]):
-        subprocess.run([*git, *c], cwd=root, check=True, capture_output=True, env=env)
-    try:
-        folder.cleanup(); return None
-    except OSError as e:
-        time.sleep(0.5); subprocess.run(["rm", "-rf", folder.name])
-        return f"[Errno {e.errno}] {e.strerror}: ...{str(e.filename)[-22:]}"
-print(subprocess.run(["git", "--version"], capture_output=True, text=True).stdout.strip(), os.cpu_count(), "cores")
-for name, env in (("before", dict(os.environ)), ("after", without_git_maintenance(os.environ))) * 2:
-    with ThreadPoolExecutor(16) as pool: results = list(pool.map(once, [env] * N))
-    bad = Counter(r for r in results if r)
-    print(f"{name}: {sum(bad.values())} of {N} failed", dict(bad), flush=True)
-with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
-    subprocess.run(["git", "init", "-q", d]); (Path(d) / "a").write_text("a"); subprocess.run(["git", "-C", d, "add", "-A"])
-    for name, env in (("before", dict(os.environ)), ("after", without_git_maintenance(os.environ))):
-        r = subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x"],
-                           env={**env, "GIT_TRACE": "1"}, capture_output=True, text=True)
-        print(f"-- commit, {name}:", *[l.split(" ", 1)[1] for l in r.stderr.splitlines() if "maintenance" in l] or ["no maintenance started"], sep="\n   ")
+SECONDS, WORKERS = int(sys.argv[1]), int(sys.argv[2])
+PLAIN = dict(os.environ)
+def worker(off):
+    os.environ.clear(); os.environ.update(without_git_maintenance(PLAIN) if off else PLAIN)
+    import test_published_mods as module
+    suite = unittest.defaultTestLoader.loadTestsFromModule(module)
+    names = [t for s in suite for t in s]
+    ran, bad, until, i = 0, Counter(), time.monotonic() + SECONDS, 0
+    while time.monotonic() < until:
+        test = type(names[i % len(names)])(names[i % len(names)]._testMethodName); i += 1
+        result = unittest.TestResult(); test.run(result); ran += 1
+        for _, text in result.errors + result.failures:
+            last = text.strip().splitlines()[-1]; left = ""
+            if "not empty: '" in last:
+                path = last.split("'")[1]; time.sleep(0.3)
+                left = " left: " + ", ".join(sorted(os.path.relpath(os.path.join(d, f), path) for d, _, fs in os.walk(path) for f in fs)[:6])
+                last = last.split("'")[0] + path.split("/", 3)[-1]
+            bad[last + left] += 1
+    return ran, bad
+if __name__ == "__main__":
+    print(subprocess.run(["git", "--version"], capture_output=True, text=True).stdout.strip(), os.cpu_count(), "cores,", WORKERS, "workers")
+    for off in (False, True, False, True):
+        with ProcessPoolExecutor(WORKERS) as pool: results = list(pool.map(worker, [off] * WORKERS))
+        bad = sum((b for _, b in results), Counter())
+        print("after " if off else "before", sum(r for r, _ in results), "test runs,", sum(bad.values()), "failed", *bad.most_common(5), sep="\n   " if bad else " ", flush=True)
